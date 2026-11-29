@@ -273,13 +273,13 @@ loadout_view_update :: proc(lv: ^Loadout_View, lo: ^carry.Loadout, store: ^carry
 	}
 }
 
-loadout_view_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout, eye: Vec3, show_hand: bool) {
+loadout_view_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout, eye: Vec3, show_hand: bool, placed: ^lab.Placed) {
 	if show_hand && lo.hand.used && lv.hand_on {
 		lv.hand.view.art_turn = lv.hand_turn
 		body_draw(&lv.hand, lv.hand_origin, eye, balloon_tint(&lo.hand.mix))
 	}
-	if lo.paint.used && lv.paint_on {
-		body_draw(&lv.paint, lab.PAINT_CLAMP, eye, balloon_tint(&lo.paint.mix))
+	if paint, found := lab.placed_find(placed, .Paint); found && lo.paint.used && lv.paint_on {
+		body_draw(&lv.paint, lab.paint_clamp_at(paint), eye, balloon_tint(&lo.paint.mix))
 	}
 	for i in 0 ..< carry.LOADOUT_SLOTS {
 		if lo.slots[i].used && lv.slots_on[i] {
@@ -379,7 +379,11 @@ stations_draw :: proc(f: ^carry.Filler, lo: ^carry.Loadout, placed: ^lab.Placed)
 // The screen of the tablet beside the paint station: bare rubber color with the drawing
 // on it when a balloon is clamped, so it shows what the balloon wears, and dark and
 // blank when there is none. It is a flat picture on the wall side of the counter, facing east.
-tablet_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout) {
+tablet_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout, placed: ^lab.Placed) {
+	paint, found := lab.placed_find(placed, .Paint)
+	if !found {
+		return
+	}
 	c := lab.TABLET_CENTER
 	hw, hh := lab.TABLET_W * 0.5, lab.TABLET_H * 0.5
 	// Seen from the east, the left edge is the south one, so the drawing starts there.
@@ -391,7 +395,8 @@ tablet_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout) {
 	back := lo.paint.used ? lab.palette_color(0) : [4]u8{34, 40, 52, 255}
 	rlgl.Color4ub(back.r, back.g, back.b, 255)
 	for p in ([6]Vec3{tl, tr, br, tl, br, bl_}) {
-		rlgl.Vertex3f(p.x, p.y, p.z)
+		w := lab.station_point(paint, p)
+		rlgl.Vertex3f(w.x, w.y, w.z)
 	}
 	rlgl.End()
 	rlgl.DrawRenderBatchActive()
@@ -405,7 +410,8 @@ tablet_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout) {
 		}{{tl, 0, 0}, {tr, 1, 0}, {br, 1, 1}, {tl, 0, 0}, {br, 1, 1}, {bl_, 0, 1}}
 		for k in corners {
 			rlgl.TexCoord2f(k.u, k.v)
-			rlgl.Vertex3f(k.p.x + 0.001, k.p.y, k.p.z)
+			w := lab.station_point(paint, {k.p.x + 0.001, k.p.y, k.p.z})
+			rlgl.Vertex3f(w.x, w.y, w.z)
 		}
 		rlgl.End()
 		rlgl.DrawRenderBatchActive()

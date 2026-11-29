@@ -562,6 +562,7 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	room := cast(^Room)state
 	carry.filler_sync(&room.filler, &room.props.placed)
 	carry.oven_sync(&room.oven, &room.props.placed)
+	carry.station_sink_sync(&room.station, &room.props.placed)
 	w, h := f32(game.screen_w), f32(game.screen_h)
 
 	pointers: Pointers
@@ -887,7 +888,7 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	for i in 0 ..< carry.oven_capture(&room.stream, &room.oven, &oven_events) {
 		room_oven_event(room, oven_events[i])
 	}
-	carry.stream_drain(&room.stream)
+	carry.stream_drain(&room.stream, &room.props.placed)
 	room_oven_event(room, carry.oven_update(&room.oven, dt))
 	room_oven_effects(room, dt)
 	room_burn_effects(room, dt)
@@ -916,7 +917,7 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 
 room_camera :: proc(room: ^Room) -> rl.Camera3D {
 	if room.painting {
-		return paint_camera(f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight()))
+		return paint_camera(f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight()), &room.props.placed)
 	}
 	p := &room.player
 	eye := Vec3{p.x, lab.player_eye_y(p), p.z}
@@ -952,10 +953,10 @@ room_draw :: proc(game: ^Game, state: rawptr) {
 	props_draw_liquids(&room.meshes, &room.props, camera.position)
 	filler_view_draw(&room.filler_view, &room.filler, camera.position)
 	room.loadout_view.paint.view.art_turn = room.paint_turn
-	loadout_view_draw(&room.loadout_view, &game.loadout, camera.position, !room.painting)
+	loadout_view_draw(&room.loadout_view, &game.loadout, camera.position, !room.painting, &room.props.placed)
 	props_draw_glass(&room.meshes, room.mesh.material, &room.props, camera.position)
 	stations_draw(&room.filler, &game.loadout, &room.props.placed)
-	tablet_draw(&room.loadout_view, &game.loadout)
+	tablet_draw(&room.loadout_view, &game.loadout, &room.props.placed)
 	oven_draw(&room.oven)
 	blueprint_draw(&room.blueprint)
 	forward := linalg_normalize(camera.target - camera.position)

@@ -78,13 +78,17 @@ loadout_aim :: proc(lo: ^Loadout, f: ^Filler, props: ^Props, v: View) {
 		best_t = f.aimed_t
 		lo.spot = .Fill
 	}
-	if t, hit := ray_box(v.eye, dir, lab.PAINT_AIM_LOW, lab.PAINT_AIM_HIGH); hit && t < best_t {
-		best_t = t
-		lo.spot = .Paint
-	}
-	if t, hit := ray_box(v.eye, dir, lab.TABLET_AIM_LOW, lab.TABLET_AIM_HIGH); hit && t < best_t {
-		best_t = t
-		lo.spot = .Tablet
+	if paint, found := lab.placed_find(&props.placed, .Paint); found {
+		// The paint station is worked out as it is made, so the line of sight is turned back to there.
+		eye, back := lab.station_to_start(paint, v.eye), lab.station_dir_to_start(paint, dir)
+		if t, hit := ray_box(eye, back, lab.PAINT_AIM_LOW, lab.PAINT_AIM_HIGH); hit && t < best_t {
+			best_t = t
+			lo.spot = .Paint
+		}
+		if t, hit := ray_box(eye, back, lab.TABLET_AIM_LOW, lab.TABLET_AIM_HIGH); hit && t < best_t {
+			best_t = t
+			lo.spot = .Tablet
+		}
 	}
 	for i in 0 ..< LOADOUT_SLOTS {
 		low, high := lab.slot_aim(i)

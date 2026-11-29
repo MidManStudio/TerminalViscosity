@@ -332,3 +332,38 @@ the_incinerator_is_burned_in_wherever_it_stands :: proc(t: ^testing.T) {
 	aim_at(p, props, &f, &lo, lab.incinerator_mouth(start), start.x)
 	testing.expect_value(t, lo.spot, Spot.None)
 }
+
+@(test)
+the_paint_station_and_its_tablet_are_aimed_at_where_the_station_stands :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	f := fresh_filler()
+	lo := new_loadout()
+	aim :: proc(lo: ^Loadout, f: ^Filler, props: ^Props, p: ^lab.Player, from, at: Vec3) {
+		p.x, p.z = from.x, from.z
+		look_at(p, at)
+		filler_aim(f, props, view_of(p))
+		loadout_aim(lo, f, props, view_of(p))
+	}
+	// At the west counter, where it starts, the clamp and the tablet are aimed at from the east.
+	aim(&lo, &f, props, p, {-10.4, 0, 2.0}, {-11.63, 1.5, 2.0})
+	testing.expect_value(t, lo.spot, Spot.Paint)
+	aim(&lo, &f, props, p, {-10.4, 0, 1.43}, lab.TABLET_CENTER)
+	testing.expect_value(t, lo.spot, Spot.Tablet)
+	// Moved to the south counter, turned so that it faces north, the front is the -z side.
+	moved := lab.Placement{.Paint, 1.0, 7.55, 3}
+	move_station(&props.placed, moved)
+	clamp := lab.station_point(moved, {-11.63, 1.5, 2.0})
+	aim(&lo, &f, props, p, {clamp.x, 0, clamp.z - 0.9}, clamp)
+	testing.expect_value(t, lo.spot, Spot.Paint)
+	tablet := lab.station_point(moved, lab.TABLET_CENTER)
+	aim(&lo, &f, props, p, {tablet.x, 0, tablet.z - 0.9}, tablet)
+	testing.expect_value(t, lo.spot, Spot.Tablet)
+	// Not where it was.
+	aim(&lo, &f, props, p, {-10.4, 0, 2.0}, {-11.63, 1.5, 2.0})
+	testing.expect_value(t, lo.spot, Spot.None)
+	// And not at all once it is picked up.
+	remove_station(&props.placed, .Paint)
+	aim(&lo, &f, props, p, {clamp.x, 0, clamp.z - 0.9}, clamp)
+	testing.expect_value(t, lo.spot, Spot.None)
+}

@@ -88,6 +88,10 @@ station_item :: proc(kind: lab.Station_Kind) -> inventory.Item {
 		return {.Filler, 0}
 	case .Oven:
 		return {.Oven, 0}
+	case .Sink:
+		return {.Sink, 0}
+	case .Paint:
+		return {.Paint, 0}
 	case .None:
 	}
 	return {}
@@ -109,6 +113,10 @@ item_station :: proc(item: inventory.Item) -> lab.Station_Kind {
 		return .Filler
 	case .Oven:
 		return .Oven
+	case .Sink:
+		return .Sink
+	case .Paint:
+		return .Paint
 	}
 	return .None
 }
@@ -130,6 +138,10 @@ station_name :: proc(kind: lab.Station_Kind) -> string {
 		return "balloon filler"
 	case .Oven:
 		return "reaction oven"
+	case .Sink:
+		return "sink"
+	case .Paint:
+		return "paint station"
 	case .None:
 	}
 	return ""

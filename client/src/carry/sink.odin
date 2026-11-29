@@ -18,7 +18,14 @@ Soap :: struct {
 
 // Whether the crosshair is on the soap within reach. A vessel under the crosshair comes first.
 soap_aim :: proc(sp: ^Soap, props: ^Props, v: View) -> bool {
-	t, hit := ray_box(v.eye, -v.back, lab.SOAP_AIM_LOW, lab.SOAP_AIM_HIGH)
+	sink, found := lab.placed_find(&props.placed, .Sink)
+	if !found {
+		sp.aimed = false
+		return false
+	}
+	// The sink is worked out as it is made, so the line of sight is turned back to there.
+	eye, dir := lab.station_to_start(sink, v.eye), lab.station_dir_to_start(sink, -v.back)
+	t, hit := ray_box(eye, dir, lab.SOAP_AIM_LOW, lab.SOAP_AIM_HIGH)
 	sp.aimed = hit && t <= REACH && props.aimed == -1
 	return sp.aimed
 }

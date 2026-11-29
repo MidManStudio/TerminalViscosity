@@ -39,10 +39,14 @@ openness :: proc(placed: ^lab.Placed, r: Mix_Result) -> f32 {
 
 // Takes the drops that have fallen into the sink basin, near the counter top, down
 // the drain. Returns how many.
-stream_drain :: proc(st: ^Stream) -> int {
+stream_drain :: proc(st: ^Stream, placed: ^lab.Placed) -> int {
 	n := 0
+	sink, found := lab.placed_find(placed, .Sink)
+	if !found {
+		return 0
+	}
 	for i := st.sim.count - 1; i >= 0; i -= 1 {
-		w := stream_position(st, i)
+		w := lab.station_to_start(sink, stream_position(st, i))
 		if lab.in_rect(lab.SINK_BASIN, w.x, w.z) && w.y < lab.SINK_DRAIN_TOP {
 			stream_remove(st, i)
 			n += 1

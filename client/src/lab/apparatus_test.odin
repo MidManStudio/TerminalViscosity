@@ -609,3 +609,53 @@ a_point_goes_to_a_station_and_back_for_every_kind_and_every_turn :: proc(t: ^tes
 	testing.expect(t, vec_close(station_dir_to_start({.Oven, 9, 9, 3}, {0, 0, 1}), {-1, 0, 0}), "and three quarters sends +z to -x")
 	testing.expect(t, vec_close(station_dir_to_start({.Oven, 9, 9, 0}, {0.3, -0.4, 0.5}), {0.3, -0.4, 0.5}), "not turned")
 }
+
+// ---- the sink and the paint station, made to be moved ----
+
+@(test)
+the_boxes_of_the_sink_and_the_paint_station_are_inside_their_bodies_as_they_start_and_at_every_turn :: proc(t: ^testing.T) {
+	boxes_inside_body(t, SINK_START, 13)
+	boxes_inside_body(t, PAINT_START, 37)
+	for q in 0 ..< 4 {
+		boxes_inside_body(t, {.Sink, 1.3, -7.63, u8(q)}, 13)
+		boxes_inside_body(t, {.Paint, 1.0, 7.55, u8(q)}, 37)
+	}
+}
+
+@(test)
+the_sink_and_the_paint_station_start_on_the_west_counter_where_they_have_always_stood :: proc(t: ^testing.T) {
+	l := full_lab()
+	defer free(l)
+	testing.expect(t, counter_covers(l, world_body(SINK_START)) && counter_covers(l, world_body(PAINT_START)), "both are on the west counter")
+	testing.expect(t, placed_rect_close(world_plate(SINK_START), SINK_BASIN), "the basin is where it was")
+	for p in ([?]Vec3{SINK_NOZZLE, SOAP_AT, SINK_BASIN_MIDDLE}) {
+		testing.expect(t, vec_close(station_point(SINK_START, p), p), "the sink at its start is the identity")
+	}
+	for p in ([?]Vec3{PAINT_CLAMP, TABLET_CENTER, paint_cradle()}) {
+		testing.expect(t, vec_close(station_point(PAINT_START, p), p), "the paint station at its start is the identity")
+	}
+	testing.expect(t, vec_close(sink_nozzle_at(SINK_START), SINK_NOZZLE) && vec_close(paint_clamp_at(PAINT_START), PAINT_CLAMP), "nozzle and clamp")
+	// The faucet is over the middle of the basin, and the clamp is the origin of its station, so a turn does not move them.
+	for q in 0 ..< 4 {
+		sink := Placement{.Sink, 5, 3, u8(q)}
+		testing.expect(t, vec_close(sink_nozzle_at(sink), {5, SINK_NOZZLE.y, 3}), "the nozzle stays over the middle")
+		paint := Placement{.Paint, 5, 3, u8(q)}
+		testing.expect(t, vec_close(paint_clamp_at(paint), {5, PAINT_CLAMP.y, 3}), "the clamp stays over the middle")
+	}
+}
+
+// The middle of the basin at the height of the counter, to check that it is where the sink is made.
+SINK_BASIN_MIDDLE :: Vec3{-11.63, COUNTER_HEIGHT, -4.2}
+
+@(test)
+the_tablet_and_the_soap_go_round_with_their_stations :: proc(t: ^testing.T) {
+	paint := Placement{.Paint, 5, 3, 0}
+	want_tablet := [4]Vec3{{4.718, 1.36, 2.43}, {5.57, 1.36, 2.718}, {5.282, 1.36, 3.57}, {4.43, 1.36, 3.282}}
+	sink := Placement{.Sink, 5, 3, 0}
+	want_soap := [4]Vec3{{5, 1.1, 3.7}, {4.3, 1.1, 3}, {5, 1.1, 2.3}, {5.7, 1.1, 3}}
+	for q in 0 ..< 4 {
+		paint.quarter, sink.quarter = u8(q), u8(q)
+		testing.expectf(t, vec_close(station_point(paint, TABLET_CENTER), want_tablet[q]), "turned %d, the tablet is %v", q, station_point(paint, TABLET_CENTER))
+		testing.expectf(t, vec_close(station_point(sink, SOAP_AT), want_soap[q]), "turned %d, the soap is %v", q, station_point(sink, SOAP_AT))
+	}
+}

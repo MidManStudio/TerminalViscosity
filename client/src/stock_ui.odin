@@ -200,6 +200,10 @@ station_look :: proc(item: inventory.Item) -> (color: [4]u8, name: cstring) {
 		return {232, 188, 72, 255}, "balloon filler"
 	case .Oven:
 		return {206, 214, 222, 255}, "reaction oven"
+	case .Sink:
+		return {150, 186, 206, 255}, "sink"
+	case .Paint:
+		return {222, 126, 170, 255}, "paint station"
 	}
 	return {70, 74, 80, 255}, ""
 }

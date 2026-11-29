@@ -573,7 +573,8 @@ selftest_paint_screen :: proc(failures: ^int) {
 	all_inside, all_left, all_fit, all_tall := true, true, true, true
 	for sc in screens {
 		w, h := sc.x, sc.y
-		cam := paint_camera(w, h)
+		stations := lab.default_placed()
+		cam := paint_camera(w, h, &stations)
 		l := carry.paint_layout(w, h)
 		view := linalg.matrix4_look_at_f32(cam.position, cam.target, cam.up)
 		proj := linalg.matrix4_perspective_f32(cam.fovy * math.RAD_PER_DEG, w / h, 0.08, 70)
@@ -616,6 +617,27 @@ selftest_paint_screen :: proc(failures: ^int) {
 	check(failures, all_left, "and on the left half of the screen")
 	check(failures, all_fit, "and the whole balloon fits in the area")
 	check(failures, all_tall, "and from its tip to its bottom it is on the screen, down the screen")
+
+	// A paint station that has been moved and turned is looked at from its front, whichever way that now faces: the
+	// camera looks along the way the station faces, and from the same distance.
+	faces_right, same_distance := true, true
+	for q in 0 ..< 4 {
+		moved := lab.Placed{}
+		moved.items[0] = {.Paint, 3.0, 7.55, u8(q)}
+		moved.count = 1
+		cam := paint_camera(1600, 720, &moved)
+		look := cam.target - cam.position
+		length := math.sqrt(look.x * look.x + look.y * look.y + look.z * look.z)
+		want_x, want_z := lab.turn_xz(-1, 0, u8(q)) // from the east of a station made facing east, so the camera looks west
+		if abs(look.x / length - want_x) > 0.001 || abs(look.z / length - want_z) > 0.001 || abs(look.y) > 0.001 {
+			faces_right = false
+		}
+		if abs(length - PAINT_DISTANCE) > 0.001 {
+			same_distance = false
+		}
+	}
+	check(failures, faces_right, "the paint camera looks along the way a moved paint station faces, at every turn")
+	check(failures, same_distance, "and from the same distance")
 }
 
 // Checks the book of reactions on several screen shapes: its buttons and the tiles of the contents page are on

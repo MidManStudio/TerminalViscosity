@@ -297,7 +297,7 @@ the_drain_takes_what_falls_in_the_basin :: proc(t: ^testing.T) {
 	stream_spawn(s.st, s.l, {cx, lab.SINK_DRAIN_TOP + 0.15, cz}, {}, id(.Water)) // over the basin, still in the air
 	stream_spawn(s.st, s.l, {b.max_x + 0.3, low, cz}, {}, id(.Water)) // on the counter beside it
 	testing.expect_value(t, s.st.sim.count, 4)
-	testing.expect_value(t, stream_drain(s.st), 2)
+	testing.expect_value(t, stream_drain(s.st, &s.props.placed), 2)
 	testing.expect_value(t, s.st.sim.count, 2)
 }
 
@@ -745,4 +745,165 @@ the_filler_and_the_oven_are_picked_up_and_put_down_as_blueprints :: proc(t: ^tes
 	testing.expect(t, f.standing && abs(f.at.x - -2.0) < 0.001, "the filler follows")
 	m := lab.filler_mouth_at(f.at)
 	testing.expect(t, abs(m.x - f.at.x) < 0.001 && abs(m.z - (f.at.z - 0.18)) < 0.001, "and its mouth is where it stands, 18 cm in front of the middle")
+}
+
+// ---- the sink where it stands ----
+
+// Puts the station of this kind that stands somewhere else, which a station that is moved is.
+move_station :: proc(placed: ^lab.Placed, to: lab.Placement) {
+	for i in 0 ..< placed.count {
+		if placed.items[i].kind == to.kind {
+			placed.items[i] = to
+		}
+	}
+}
+
+// Takes the station of this kind off the counters, as a station that is picked up is.
+remove_station :: proc(placed: ^lab.Placed, kind: lab.Station_Kind) {
+	for i in 0 ..< placed.count {
+		if placed.items[i].kind == kind {
+			lab.placed_remove(placed, i)
+			return
+		}
+	}
+}
+
+// The sink turned so that it faces out from the north counter, as it stands when it has been moved there.
+MOVED_SINK :: lab.Placement{.Sink, 1.3, -7.63, 1}
+
+@(test)
+the_soap_is_where_the_sink_stands_and_nowhere_else :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	move_station(&props.placed, MOVED_SINK)
+	sp: Soap
+	target := lab.station_point(MOVED_SINK, lab.SOAP_AT + Vec3{0, 0.1, 0})
+	view := view_toward(target + Vec3{0, 0.1, 1.0}, target) // from the front of the sink, which faces +z now
+	testing.expect(t, soap_aim(&sp, props, view), "the soap at the new place")
+	testing.expect(t, soap_use_ready(&sp, props), "and it can be used")
+	testing.expect(t, !soap_aim(&sp, props, view_toward({-10.4, 1.6, -3.5}, {-11.63, 1.2, -3.5})), "not at the old place")
+	remove_station(&props.placed, .Sink)
+	testing.expect(t, !soap_aim(&sp, props, view), "nor once the sink is picked up")
+	testing.expect(t, !sp.aimed, "and it says so")
+	testing.expect(t, !soap_aim(&sp, props, view_toward({-10.4, 1.6, -3.5}, {-11.63, 1.2, -3.5})), "and nothing at the old place either, with no sink")
+	// Turned the other way, the soap is where the turn puts it.
+	south := lab.Placement{.Sink, -6.0, 7.63, 3}
+	lab.placed_add(&props.placed, south)
+	soap := lab.station_point(south, lab.SOAP_AT + Vec3{0, 0.1, 0})
+	testing.expect(t, soap_aim(&sp, props, view_toward(soap + Vec3{0, 0.1, -1.0}, soap)), "the soap of a sink on the south counter, facing north")
+}
+
+@(test)
+the_faucet_fills_a_vessel_under_it_where_the_sink_stands :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	st: Station
+	station_init(&st)
+	props_init(props)
+	props_add(props, l, .Beaker, 0, 0, 0, 0)
+	props.held = 0
+	move_station(&props.placed, MOVED_SINK)
+	station_sink_sync(&st, &props.placed)
+	testing.expect(t, st.sink_standing && st.sink_at == MOVED_SINK, "the station knows where the sink is")
+	n := station_nozzle(&st, lab.SINK_TAP)
+	testing.expect(t, abs(n.x - MOVED_SINK.x) < 0.001 && abs(n.z - MOVED_SINK.z) < 0.001 && n.y == lab.SINK_NOZZLE.y, "the faucet is over the middle of the basin")
+	under := n.y - 0.2 - kind_dims(.Beaker).height
+	props.items[0].pos = {n.x, under, n.z}
+	testing.expect_value(t, dispenser_under(&st, props), lab.SINK_TAP)
+	old := lab.SINK_NOZZLE
+	props.items[0].pos = {old.x, old.y - 0.2 - kind_dims(.Beaker).height, old.z}
+	testing.expect_value(t, dispenser_under(&st, props), -1)
+	// The bottle wall is not changed by any of this.
+	w := lab.dispenser_nozzle(0)
+	props.items[0].pos = {w.x, w.y - 0.2 - kind_dims(.Beaker).height, w.z}
+	testing.expect_value(t, dispenser_under(&st, props), 0)
+	// With the sink picked up there is no faucet.
+	remove_station(&props.placed, .Sink)
+	station_sink_sync(&st, &props.placed)
+	testing.expect(t, !st.sink_standing, "picked up")
+	props.items[0].pos = {n.x, under, n.z}
+	testing.expect_value(t, dispenser_under(&st, props), -1)
+	// The water comes from the tip of the new faucet.
+	station_sink_sync(&st, &props.placed)
+	lab.placed_add(&props.placed, MOVED_SINK)
+	station_sink_sync(&st, &props.placed)
+	s := pour_scene()
+	defer free_pour_scene(s)
+	testing.expect(t, station_flow_to(&st, s.st, s.l, lab.SINK_TAP, 0.1, n + Vec3{0, -0.5, 0}, true, 1), "the faucet runs")
+	first := stream_position(s.st, 0)
+	testing.expect(t, abs(first.x - n.x) < 0.1 && abs(first.z - n.z) < 0.1 && abs(first.y - n.y) < 0.1, "from its tip")
+}
+
+// Puts one drop of water into the air at `at` in a stream of its own, and gives how many drops the drain of the sink
+// that stands in `placed` took.
+sink_drains_a_drop_at :: proc(t: ^testing.T, placed: ^lab.Placed, at: Vec3) -> int {
+	s := pour_scene()
+	defer free_pour_scene(s)
+	testing.expect(t, stream_spawn_ml(s.st, s.l, at, {}, id(.Water), 50, 1, 5), "the drop is in the air")
+	return stream_drain(s.st, placed)
+}
+
+@(test)
+the_drain_is_where_the_sink_stands :: proc(t: ^testing.T) {
+	placed := lab.default_placed()
+	basin_old := Vec3{-11.63, lab.COUNTER_HEIGHT + 0.05, -4.2}
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, basin_old), 1)
+	move_station(&placed, MOVED_SINK)
+	basin_new := Vec3{MOVED_SINK.x, lab.COUNTER_HEIGHT + 0.05, MOVED_SINK.z}
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, basin_new), 1)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, basin_old), 0)
+	// Over the basin but high up it falls on, and beside it it lies on the counter.
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, {MOVED_SINK.x, lab.COUNTER_HEIGHT + 0.5, MOVED_SINK.z}), 0)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, {MOVED_SINK.x + 0.6, lab.COUNTER_HEIGHT + 0.05, MOVED_SINK.z}), 0)
+	remove_station(&placed, .Sink)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, basin_new), 0)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &placed, basin_old), 0) // with no sink there is no drain, anywhere
+	// A sink turned a quarter has its basin turned too, a long way along the counter, 1 m by 0.5.
+	turned := lab.Placed{}
+	turned.items[0] = lab.Placement{.Sink, 5.0, -7.63, 1}
+	turned.count = 1
+	testing.expect_value(t, sink_drains_a_drop_at(t, &turned, {5.0, lab.COUNTER_HEIGHT + 0.05, -7.63 + 0.2}), 1)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &turned, {5.0 + 0.4, lab.COUNTER_HEIGHT + 0.05, -7.63}), 1)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &turned, {5.0 + 0.7, lab.COUNTER_HEIGHT + 0.05, -7.63}), 0)
+	testing.expect_value(t, sink_drains_a_drop_at(t, &turned, {5.0, lab.COUNTER_HEIGHT + 0.05, -7.63 + 0.4}), 0)
+}
+
+@(test)
+the_sink_and_the_paint_station_are_picked_up_and_put_down_as_blueprints :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	for kind in ([?]lab.Station_Kind{.Sink, .Paint}) {
+		index := -1
+		for i in 0 ..< props.placed.count {
+			if props.placed.items[i].kind == kind {
+				index = i
+			}
+		}
+		testing.expectf(t, index >= 0, "%v stands where the lab starts it", kind)
+		bp: Blueprint
+		testing.expectf(t, blueprint_pick_up(&bp, props, index), "%v picked up", kind)
+		testing.expect_value(t, bp.kind, kind)
+		_, standing := lab.placed_find(&props.placed, kind)
+		testing.expectf(t, !standing, "%v is off the counter while it is carried", kind)
+		bag: inventory.Container
+		inventory.container_init(&bag, BAG_SIZE)
+		testing.expect_value(t, blueprint_cancel(&bp, props, &bag), Cancel_Result.Put_Back)
+		_, back := lab.placed_find(&props.placed, kind)
+		testing.expectf(t, back, "%v is back on the counter", kind)
+	}
+	// The sink carried to the north counter, turned to face out, is put down there.
+	bp: Blueprint
+	index := -1
+	for i in 0 ..< props.placed.count {
+		if props.placed.items[i].kind == .Sink {
+			index = i
+		}
+	}
+	blueprint_pick_up(&bp, props, index)
+	blueprint_rotate(&bp)
+	blueprint_aim(&bp, props, view_toward({1.3, 1.6, -6.6}, {1.3, lab.COUNTER_HEIGHT, -7.63}))
+	testing.expect(t, bp.ok, "ok on the north counter between the scale and the oven")
+	testing.expect(t, blueprint_place(&bp, props), "put down")
+	sink, found := lab.placed_find(&props.placed, .Sink)
+	testing.expect(t, found && sink.quarter == 1 && abs(sink.x - 1.3) < 0.051, "turned a quarter, on the north counter")
 }

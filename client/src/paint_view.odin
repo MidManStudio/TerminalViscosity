@@ -130,14 +130,18 @@ paint_touch_update :: proc(input: ^Paint_Input, pointers: ^Pointers, l: ^carry.P
 // counter at it, turned a little to the side so that the balloon is in the middle of the
 // part of the screen left for it, and not in the middle of the screen. That part is the
 // left one, so the camera moves to the north of the balloon, which is to its right.
-paint_camera :: proc(w, h: f32) -> rl.Camera3D {
+paint_camera :: proc(w, h: f32, placed: ^lab.Placed) -> rl.Camera3D {
+	paint, found := lab.placed_find(placed, .Paint)
+	if !found {
+		paint = lab.PAINT_START // there is no painting without the station, so this is only for a screen that is left open
+	}
 	l := carry.paint_layout(w, h)
 	n := carry.balloon_ndc(&l, w)
 	half := PAINT_DISTANCE * math.tan(PAINT_FOV * 0.5 * math.RAD_PER_DEG) * (w / h)
 	c := lab.PAINT_CLAMP
 	y := c.y - lab.PAINT_DROP * 0.5
 	z := c.z + n * half // n is negative, so this is north of the balloon, and the balloon is drawn to the left
-	return rl.Camera3D{position = {c.x + PAINT_DISTANCE, y, z}, target = {c.x, y, z}, up = {0, 1, 0}, fovy = PAINT_FOV, projection = .PERSPECTIVE}
+	return rl.Camera3D{position = lab.station_point(paint, {c.x + PAINT_DISTANCE, y, z}), target = lab.station_point(paint, {c.x, y, z}), up = {0, 1, 0}, fovy = PAINT_FOV, projection = .PERSPECTIVE}
 }
 
 // The screen while drawing, over the picture of the balloon: the tablet, the palette,

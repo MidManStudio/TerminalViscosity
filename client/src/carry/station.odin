@@ -27,8 +27,10 @@ Dispenser :: struct {
 // except water, in the order of their numbers, and the taps after those locked, with nothing in
 // them; and then the faucet of the sink, which gives water.
 Station :: struct {
-	items:    [lab.TAP_COUNT]Dispenser,
-	flow_acc: f32, // liquid let out and not yet made into drops, in ml
+	items:         [lab.TAP_COUNT]Dispenser,
+	flow_acc:      f32, // liquid let out and not yet made into drops, in ml
+	sink_at:       lab.Placement, // where the sink stands, with the faucet
+	sink_standing: bool, // whether it stands at all. With it picked up there is no faucet to fill from
 }
 
 // The taps as the lab starts: those of the wall as it starts, and the faucet.
@@ -38,6 +40,24 @@ station_init :: proc(st: ^Station) {
 	wall_default(&wall)
 	station_sync(st, &wall)
 	st.items[lab.SINK_TAP] = {compound = u16(chemistry.Id.Water), unlocked = true}
+	st.sink_at, st.sink_standing = lab.SINK_START, true
+}
+
+// Takes where the sink stands, or that it does not stand, from the stations of the lab.
+station_sink_sync :: proc(st: ^Station, placed: ^lab.Placed) {
+	pl, found := lab.placed_find(placed, .Sink)
+	st.sink_standing = found
+	if found {
+		st.sink_at = pl
+	}
+}
+
+// Where the tip of tap `i` is, with the faucet where the sink stands.
+station_nozzle :: proc(st: ^Station, i: int) -> Vec3 {
+	if i == lab.SINK_TAP {
+		return lab.sink_nozzle_at(st.sink_at)
+	}
+	return lab.tap_nozzle(i)
 }
 
 // The color of the bottle above each mount of the wall as it starts, from the liquid it holds, and which mounts
@@ -65,7 +85,10 @@ dispenser_under :: proc(st: ^Station, props: ^Props) -> int {
 	best := -1
 	best_dist := f32(1e9)
 	for i in 0 ..< lab.TAP_COUNT {
-		n := lab.tap_nozzle(i)
+		if i == lab.SINK_TAP && !st.sink_standing {
+			continue
+		}
+		n := station_nozzle(st, i)
 		dx, dz := pr.pos.x - n.x, pr.pos.z - n.z
 		dist := dx * dx + dz * dz
 		if dist > TAP_ASSIST * TAP_ASSIST {
@@ -101,7 +124,7 @@ station_flow_to :: proc(st: ^Station, stream: ^Stream, l: ^lab.Layout, i: int, d
 	}
 	drop := DROP_ML * speed
 	st.flow_acc = min(st.flow_acc + DISPENSER_FLOW * speed * dt, 2 * drop)
-	nozzle := lab.tap_nozzle(i)
+	nozzle := station_nozzle(st, i)
 	stream_mouth(stream, nozzle)
 	vel := Vec3{0, -0.5, 0}
 	if has_mouth {

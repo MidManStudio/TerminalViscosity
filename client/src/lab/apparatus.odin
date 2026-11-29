@@ -172,9 +172,7 @@ add_apparatus :: proc(l: ^Layout) {
 
 // The same, with the stations that can be moved where `placed` has them.
 add_apparatus_with :: proc(l: ^Layout, placed: Placed) {
-	add_sink(l)
 	add_placed(l, placed)
-	add_paint_station(l)
 	add_loadout_rack(l)
 	add_equipment(l)
 }
@@ -514,4 +512,15 @@ mixer_spout_light_at :: proc(pl: Placement) -> Vec3 {
 
 mixer_vent_at :: proc(pl: Placement) -> Vec3 {
 	return station_point(pl, mixer_vent())
+}
+
+SINK_START :: Placement{.Sink, -11.63, -4.2, 0}
+PAINT_START :: Placement{.Paint, -11.63, 2.0, 0}
+
+sink_nozzle_at :: proc(pl: Placement) -> Vec3 {
+	return station_point(pl, SINK_NOZZLE)
+}
+
+paint_clamp_at :: proc(pl: Placement) -> Vec3 {
+	return station_point(pl, PAINT_CLAMP)
 }

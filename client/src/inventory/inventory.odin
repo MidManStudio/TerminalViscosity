@@ -22,6 +22,8 @@ Item_Kind :: enum u8 {
 	Hood      = 6,
 	Filler    = 7,
 	Oven      = 8,
+	Sink      = 9,
+	Paint     = 10,
 }
 
 // What an item is. A container takes only the items that have all the tags it asks for.
@@ -53,7 +55,7 @@ def_of :: proc(kind: Item_Kind) -> Item_Def {
 	#partial switch kind {
 	case .Dispenser:
 		return {1, {.Mountable}}
-	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven:
+	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint:
 		return {1, {.Benchable}}
 	}
 	return {0, {}}
