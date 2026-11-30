@@ -88,7 +88,7 @@ room_toast :: proc(room: ^Room, format: string, args: ..any) {
 room_reset :: proc(room: ^Room) {
 	if room.blueprint.active {
 		// A station that is carried is put back, and not lost, and the lab is built again with it where it is now.
-		if carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar) != .No_Room {
+		if carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar, &room.stock.wall) != .No_Room {
 			room_stock_changed(room)
 		}
 	}
@@ -387,8 +387,9 @@ room_blueprint_place :: proc(room: ^Room) {
 		room_toast(room, "%v", carry.blueprint_words(bp.problem))
 		return
 	}
-	name := carry.station_name(bp.kind)
-	if carry.blueprint_place(bp, &room.props) {
+	name_buf: [64]u8
+	name := blueprint_label(bp, name_buf[:])
+	if carry.blueprint_place(bp, &room.props, &room.stock.wall) {
 		room_stock_changed(room)
 		room_toast(room, "%v put down", name)
 	}
@@ -396,8 +397,9 @@ room_blueprint_place :: proc(room: ^Room) {
 
 // Puts the carried station back where it was picked up from, or into the bag if that place is not free.
 room_blueprint_cancel :: proc(room: ^Room) {
-	name := carry.station_name(room.blueprint.kind)
-	switch carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar) {
+	name_buf: [64]u8
+	name := blueprint_label(&room.blueprint, name_buf[:])
+	switch carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar, &room.stock.wall) {
 	case .Put_Back:
 		room_stock_changed(room)
 		room_toast(room, "%v is back where it was", name)
@@ -415,7 +417,8 @@ room_blueprint_cancel :: proc(room: ^Room) {
 
 // Puts the carried station in the bar, in slot `slot` if it is free.
 room_blueprint_stow :: proc(room: ^Room, slot: int) {
-	name := carry.station_name(room.blueprint.kind)
+	name_buf: [64]u8
+	name := blueprint_label(&room.blueprint, name_buf[:])
 	switch carry.blueprint_stow(&room.blueprint, &room.stock.bag, &room.stock.hotbar, slot) {
 	case .In_Bar:
 		room_stock_changed(room)
@@ -438,7 +441,8 @@ room_bar_take :: proc(room: ^Room, follow: bool) {
 		room_toast(room, "hands are full")
 		return
 	}
-	name := carry.station_name(carry.item_station(room.stock.hotbar.slots[slot].item))
+	name_buf: [64]u8
+	name := item_label(room.stock.hotbar.slots[slot].item, name_buf[:])
 	if !carry.blueprint_take_from(&room.blueprint, &room.props, &room.stock.hotbar, slot, .Hotbar) {
 		room.bar.active = false
 		return
@@ -446,7 +450,7 @@ room_bar_take :: proc(room: ^Room, follow: bool) {
 	room.follow = follow
 	if !follow {
 		room.bar.active = false
-		room_toast(room, "%v: aim at a counter and press place", name)
+		room_toast(room, "%v: %v", name, place_hint(&room.blueprint))
 	}
 }
 
@@ -538,7 +542,7 @@ room_unload :: proc(game: ^Game, state: rawptr) {
 	game.heat_strength = 0
 	loadout_save(game)
 	if room.blueprint.active {
-		carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar) // put back before the file is written
+		carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar, &room.stock.wall) // put back before the file is written
 	}
 	room_save_stock(room)
 	free(room.paint)
@@ -639,7 +643,8 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 				// Carry the station: the screen closes, and the copy follows the crosshair. Nothing is saved while it is carried.
 				room.stock_open = false
 				controls_init(&room.controls, &pointers)
-				room_toast(room, "%v: aim at a counter and press place", carry.station_name(room.blueprint.kind))
+				name_buf: [64]u8
+				room_toast(room, "%v: %v", blueprint_label(&room.blueprint, name_buf[:]), place_hint(&room.blueprint))
 			}
 		}
 		return
@@ -782,12 +787,12 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 				view := carry.view_of(&room.player)
 				tan_half := math.tan(ROOM_FOV * 0.5 * math.RAD_PER_DEG)
 				dir := carry.view_ray(view, pos.x / w * 2 - 1, 1 - pos.y / h * 2, tan_half, w / h)
-				carry.blueprint_aim_ray(&room.blueprint, &room.props, view.eye, dir)
+				carry.blueprint_aim_ray(&room.blueprint, &room.props, view.eye, dir, &room.stock.wall)
 			} else {
 				lifted = true
 			}
 		} else {
-			carry.blueprint_aim(&room.blueprint, &room.props, carry.view_of(&room.player))
+			carry.blueprint_aim(&room.blueprint, &room.props, carry.view_of(&room.player), &room.stock.wall)
 		}
 		switch {
 		case lifted:
@@ -807,19 +812,26 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		}
 		grab_pressed = false
 	} else {
-		carry.pickup_aim(&room.pickup, &room.props, carry.view_of(&room.player))
+		carry.pickup_aim(&room.pickup, &room.props, carry.view_of(&room.player), &room.stock.wall)
 		if rotate_pressed && room.pickup.aimed {
+			name_buf: [64]u8
+			name := pickup_label(&room.pickup, &room.props, &room.stock.wall, name_buf[:])
 			switch {
 			case room.props.held != -1:
 				room_toast(room, "hands are full")
 			case room.pickup.busy:
-				room_toast(room, "take the vessel off the %v first", carry.station_name(room.props.placed.items[room.pickup.index].kind))
+				room_toast(room, "take the vessel off the %v first", name)
+			case room.pickup.index == -1: // a dispenser of the wall
+				if carry.blueprint_pick_up_mount(&room.blueprint, &room.props, &room.stock.wall, room.pickup.mount) {
+					room.pickup = {}
+					room_stock_changed(room)
+					room_toast(room, "%v: %v", name, place_hint(&room.blueprint))
+				}
 			case:
-				name := carry.station_name(room.props.placed.items[room.pickup.index].kind)
 				if carry.blueprint_pick_up(&room.blueprint, &room.props, room.pickup.index) {
 					room.pickup = {}
 					room_stock_changed(room)
-					room_toast(room, "%v: aim at a counter and press place", name)
+					room_toast(room, "%v: %v", name, place_hint(&room.blueprint))
 				}
 			}
 		}
@@ -993,6 +1005,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_contents(w, h, &room.props.items[focus], target)
 	}
 	lines := carry.focus(&room.props) != -1 ? 1 : 0
+	pickup_name_buf: [64]u8
 	if room.blueprint.active {
 		draw_blueprint_readout(w, h, &room.blueprint, lines)
 	} else if room.filler.aimed && room.pour_target == -1 {
@@ -1004,7 +1017,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	} else if room.soap.aimed && room.pour_target == -1 {
 		draw_soap_readout(w, h, &room.soap, lines)
 	} else if room.pickup.aimed && room.pour_target == -1 && !room.scale.aimed {
-		draw_pickup_readout(w, h, room.props.placed.items[room.pickup.index].kind, room.pickup.busy, lines)
+		draw_pickup_readout(w, h, pickup_label(&room.pickup, &room.props, &room.stock.wall, pickup_name_buf[:]), room.pickup.busy, lines)
 	} else if room.pour_target == -1 && (room.scale.aimed || carry.scale_on(&room.props, room.props.aimed)) {
 		grams, loaded := carry.scale_reading(&room.scale, &room.props)
 		draw_scale_readout(w, h, grams, loaded, room.scale.tare > 0, lines)

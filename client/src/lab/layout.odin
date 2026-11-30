@@ -121,6 +121,36 @@ dispenser_nozzle :: proc(i: int) -> Vec3 {
 	return {DISPENSER_NOZZLE_X, DISPENSER_NOZZLE_Y, (f32(i) - 4.5) * DISPENSER_SPACING}
 }
 
+// The board of the bottle wall, for putting a dispenser on a mount. The crosshair is followed to the plane of the
+// plates of the empty mounts, the mount it means is the one whose column it is in, within half the space between two
+// mounts, and the board is between the heights `MOUNT_LOW` and `MOUNT_HIGH`.
+MOUNT_PLANE_X :: ROOM_W * 0.5 - 0.09
+MOUNT_HALF_WIDTH :: DISPENSER_SPACING * 0.5
+MOUNT_LOW :: f32(1.4)
+MOUNT_HIGH :: f32(2.7)
+
+// The mount that a point of the board is on, or -1 if it is on none: too high, too low, or between the columns of two.
+mount_at :: proc(y, z: f32) -> int {
+	if y < MOUNT_LOW || y > MOUNT_HIGH {
+		return -1
+	}
+	best, near := -1, MOUNT_HALF_WIDTH
+	for i in 0 ..< DISPENSER_COUNT {
+		d := abs(z - dispenser_nozzle(i).z)
+		if d <= near {
+			best, near = i, d
+		}
+	}
+	return best
+}
+
+// The box the crosshair is tested against for the dispenser on mount `i`: the bottle with its cap, the arm over the
+// counter, and the nozzle.
+dispenser_aim_box :: proc(i: int) -> (low, high: Vec3) {
+	z := dispenser_nozzle(i).z
+	return {DISPENSER_NOZZLE_X - 0.05, DISPENSER_NOZZLE_Y - 0.08, z - 0.13}, {ROOM_W * 0.5 - 0.03, 2.47, z + 0.13}
+}
+
 // Adds the rack of the bottle wall: a backboard, and for each dispenser a bottle
 // in the color of its liquid, an arm, and a nozzle. The colors are given so the
 // bottles match what comes out of them.

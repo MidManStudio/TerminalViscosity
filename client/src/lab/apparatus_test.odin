@@ -659,3 +659,55 @@ the_tablet_and_the_soap_go_round_with_their_stations :: proc(t: ^testing.T) {
 		testing.expectf(t, vec_close(station_point(sink, SOAP_AT), want_soap[q]), "turned %d, the soap is %v", q, station_point(sink, SOAP_AT))
 	}
 }
+
+// ---- the board of the bottle wall ----
+
+@(test)
+the_board_says_which_mount_a_point_is_on_and_none_between_or_off_the_board :: proc(t: ^testing.T) {
+	for i in 0 ..< DISPENSER_COUNT {
+		z := dispenser_nozzle(i).z
+		testing.expect_value(t, mount_at(2.1, z), i)
+		testing.expect_value(t, mount_at(2.1, z + 0.44), i) // nearer to this mount than to the next
+		testing.expect_value(t, mount_at(2.1, z - 0.44), i)
+		if i + 1 < DISPENSER_COUNT {
+			testing.expect_value(t, mount_at(2.1, z + 0.46), i + 1) // and past the middle of the two, the next
+		}
+	}
+	last := dispenser_nozzle(DISPENSER_COUNT - 1).z
+	first := dispenser_nozzle(0).z
+	testing.expect_value(t, mount_at(2.1, last + 0.5), -1) // past the last
+	testing.expect_value(t, mount_at(2.1, first - 0.5), -1) // and before the first
+	testing.expect_value(t, mount_at(MOUNT_LOW - 0.01, 0), -1) // under the board
+	testing.expect_value(t, mount_at(MOUNT_HIGH + 0.01, 0), -1) // over it
+	testing.expect(t, mount_at(MOUNT_LOW + 0.01, first) == 0 && mount_at(MOUNT_HIGH - 0.01, first) == 0, "and on it from the low to the high")
+	testing.expect(t, MOUNT_PLANE_X < ROOM_W * 0.5 && MOUNT_PLANE_X > ROOM_W * 0.5 - 0.1, "the plane is the face of the board")
+	// The board is from a little under the nozzles to a little over the caps, whatever the numbers are called.
+	testing.expect(t, mount_at(1.35, first) == -1 && mount_at(1.45, first) == 0, "a hand under the nozzles it ends")
+	testing.expect(t, mount_at(2.65, first) == 0 && mount_at(2.75, first) == -1, "and a hand over the caps")
+}
+
+@(test)
+the_aim_box_of_a_dispenser_holds_its_bottle_arm_and_nozzle_and_nothing_of_the_next :: proc(t: ^testing.T) {
+	colors: [DISPENSER_COUNT][4]u8
+	for i in 0 ..< DISPENSER_COUNT {
+		l := new(Layout)
+		build(l)
+		before := l.box_count
+		only: [DISPENSER_COUNT]bool
+		only[i] = true
+		add_dispensers_with(l, colors, only)
+		low, high := dispenser_aim_box(i)
+		// The board, then a plate for each mount before this one, then the four boxes of the dispenser.
+		first := before + 1 + i
+		for k in first ..< first + 4 {
+			b := l.boxes[k]
+			inside := b.center.x - b.size.x * 0.5 >= low.x - 0.0001 && b.center.x + b.size.x * 0.5 <= high.x + 0.0001 && b.center.y - b.size.y * 0.5 >= low.y - 0.0001 && b.center.y + b.size.y * 0.5 <= high.y + 0.0001 && b.center.z - b.size.z * 0.5 >= low.z - 0.0001 && b.center.z + b.size.z * 0.5 <= high.z + 0.0001
+			testing.expectf(t, inside, "box %d of the dispenser on mount %d is outside its aim box", k - first, i)
+		}
+		free(l)
+		if i + 1 < DISPENSER_COUNT {
+			next_low, _ := dispenser_aim_box(i + 1)
+			testing.expectf(t, high.z < next_low.z, "the boxes of mounts %d and %d do not meet", i, i + 1)
+		}
+	}
+}

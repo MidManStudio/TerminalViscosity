@@ -25,6 +25,8 @@ Blueprint_Problem :: enum u8 {
 	Blocked_By_Station,
 	Blocked_By_Vessel,
 	Too_Many, // as many stations stand as the lab can have
+	Off_Wall, // a dispenser, and the crosshair is on no mount of the bottle wall
+	Mount_Taken, // a dispenser, and the mount that the crosshair is on has one already
 }
 
 // Where the station came from, so that it can go back.
@@ -33,18 +35,31 @@ Blueprint_Origin :: enum u8 {
 	Placed, // from a counter
 	Bag, // from a slot of the bag
 	Hotbar, // from a slot of the bar along the bottom of the screen
+	Wall, // a dispenser, from a mount of the bottle wall, which `slot` says
 }
 
 Blueprint :: struct {
-	active:  bool,
-	kind:    lab.Station_Kind,
-	quarter: u8, // the quarter turns it has now
-	x, z:    f32, // the middle of the copy, on the counter plane
-	ok:      bool, // it can be put down where it is
-	problem: Blueprint_Problem, // why it cannot, when it cannot
-	origin:  Blueprint_Origin,
-	from:    lab.Placement, // where it stood, for a station that came from a counter
-	slot:    int, // the slot of the bag or of the bar that it came out of, for one that came from there
+	active:    bool,
+	kind:      lab.Station_Kind, // which station it is, or none for a dispenser
+	quarter:   u8, // the quarter turns it has now
+	x, z:      f32, // the middle of the copy, on the counter plane. For a dispenser, where the crosshair is on the board
+	ok:        bool, // it can be put down where it is
+	problem:   Blueprint_Problem, // why it cannot, when it cannot
+	origin:    Blueprint_Origin,
+	from:      lab.Placement, // where it stood, for a station that came from a counter
+	slot:      int, // the slot of the bag or of the bar that it came out of, or the mount, for one that came from there
+	dispenser: bool, // the copy is a dispenser, which goes on a mount of the bottle wall and not on a counter
+	item:      inventory.Item, // what the dispenser is: its kind and the compound that it is filled with
+	mount:     int, // the mount the crosshair is on, for a dispenser, or -1
+	y:         f32, // how high the crosshair is on the board, for a dispenser
+}
+
+// What the copy is, as the item that goes in a container.
+blueprint_item :: proc(bp: ^Blueprint) -> inventory.Item {
+	if bp.dispenser {
+		return bp.item
+	}
+	return station_item(bp.kind)
 }
 
 // What came of putting a carried station back.
@@ -72,6 +87,7 @@ blueprint_pick_up :: proc(bp: ^Blueprint, props: ^Props, index: int) -> bool {
 		origin  = .Placed,
 		from    = pl,
 		slot    = -1,
+		mount   = -1,
 	}
 	return true
 }
@@ -83,18 +99,43 @@ blueprint_take_from :: proc(bp: ^Blueprint, props: ^Props, c: ^inventory.Contain
 	if bp.active || props.held != -1 || slot < 0 || slot >= c.size {
 		return false
 	}
-	kind := item_station(c.slots[slot].item)
-	if kind == .None {
+	item := c.slots[slot].item
+	kind := item_station(item)
+	if kind == .None && item.kind != .Dispenser {
 		return false
 	}
 	if _, ok := inventory.take(c, slot, 1); !ok {
 		return false
 	}
 	bp^ = {
-		active = true,
-		kind   = kind,
-		origin = origin,
-		slot   = slot,
+		active    = true,
+		kind      = kind,
+		origin    = origin,
+		slot      = slot,
+		dispenser = item.kind == .Dispenser,
+		item      = item.kind == .Dispenser ? item : {},
+		mount     = -1,
+	}
+	return true
+}
+
+// Starts carrying the dispenser on mount `mount` of the wall: it leaves the mount and becomes the copy. False, with
+// nothing changed, if the mount has none, one is already carried, or the hands are full.
+blueprint_pick_up_mount :: proc(bp: ^Blueprint, props: ^Props, wall: ^inventory.Container, mount: int) -> bool {
+	if bp.active || props.held != -1 || mount < 0 || mount >= wall.size || wall.slots[mount].count == 0 {
+		return false
+	}
+	item := wall.slots[mount].item
+	if _, ok := inventory.take(wall, mount, 1); !ok {
+		return false
+	}
+	bp^ = {
+		active    = true,
+		dispenser = true,
+		item      = item,
+		origin    = .Wall,
+		slot      = mount,
+		mount     = mount,
 	}
 	return true
 }
@@ -106,7 +147,7 @@ blueprint_take_from_bag :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.C
 
 // Turns the copy a quarter.
 blueprint_rotate :: proc(bp: ^Blueprint) {
-	if bp.active {
+	if bp.active && !bp.dispenser { // a dispenser hangs one way
 		bp.quarter = (bp.quarter + 1) % 4
 	}
 }
@@ -154,13 +195,17 @@ station_problem :: proc(props: ^Props, kind: lab.Station_Kind, x, z: f32, quarte
 // where it meets the plane is where the middle of the station goes, fitted to the counter that is there. A crosshair
 // that is level or up meets no plane, and then the copy floats in front of the player. Too far to reach is a problem
 // of its own and comes before the others.
-blueprint_aim :: proc(bp: ^Blueprint, props: ^Props, v: View) {
-	blueprint_aim_ray(bp, props, v.eye, -v.back)
+blueprint_aim :: proc(bp: ^Blueprint, props: ^Props, v: View, wall: ^inventory.Container = nil) {
+	blueprint_aim_ray(bp, props, v.eye, -v.back, wall)
 }
 
 // The same along any ray from the eye, such as the one through a finger on the screen.
-blueprint_aim_ray :: proc(bp: ^Blueprint, props: ^Props, eye, direction: Vec3) {
+blueprint_aim_ray :: proc(bp: ^Blueprint, props: ^Props, eye, direction: Vec3, wall: ^inventory.Container = nil) {
 	if !bp.active {
+		return
+	}
+	if bp.dispenser {
+		blueprint_aim_wall(bp, eye, direction, wall)
 		return
 	}
 	dir := direction
@@ -192,8 +237,45 @@ blueprint_aim_ray :: proc(bp: ^Blueprint, props: ^Props, eye, direction: Vec3) {
 	bp.ok = bp.problem == .None
 }
 
-// Puts the copy down where it is, as a station that stands. False, with nothing changed, if it cannot stand there.
-blueprint_place :: proc(bp: ^Blueprint, props: ^Props) -> bool {
+// The same for a dispenser, which goes on a mount of the bottle wall. The crosshair is followed to the board, and the
+// mount it is over is the one that is meant. Too far to reach comes first, then no mount, then a mount that has a
+// dispenser already. Without the wall there is nothing to hang it on.
+blueprint_aim_wall :: proc(bp: ^Blueprint, eye, dir: Vec3, wall: ^inventory.Container) {
+	bp.mount = -1
+	t := f32(-1)
+	if dir.x > 1e-4 {
+		t = (lab.MOUNT_PLANE_X - eye.x) / dir.x
+	}
+	if t <= 0 || wall == nil {
+		bp.x, bp.y, bp.z = eye.x, eye.y, eye.z
+		bp.problem, bp.ok = .Off_Wall, false
+		return
+	}
+	bp.x, bp.y, bp.z = lab.MOUNT_PLANE_X, eye.y + dir.y * t, eye.z + dir.z * t
+	bp.mount = lab.mount_at(bp.y, bp.z)
+	switch {
+	case t > REACH:
+		bp.problem = .Out_Of_Reach
+	case bp.mount == -1:
+		bp.problem = .Off_Wall
+	case wall.slots[bp.mount].count > 0:
+		bp.problem = .Mount_Taken
+	case:
+		bp.problem = .None
+	}
+	bp.ok = bp.problem == .None
+}
+
+// Puts the copy down where it is: a station as one that stands, a dispenser on the mount that it is aimed at. False,
+// with nothing changed, if it cannot be put down there.
+blueprint_place :: proc(bp: ^Blueprint, props: ^Props, wall: ^inventory.Container = nil) -> bool {
+	if bp.active && bp.dispenser {
+		if !bp.ok || wall == nil || bp.mount < 0 || !inventory.put(wall, bp.mount, bp.item, 1) {
+			return false
+		}
+		bp^ = {}
+		return true
+	}
 	if !bp.active || bp.kind == .None || !bp.ok || station_problem(props, bp.kind, bp.x, bp.z, bp.quarter) != .None {
 		return false
 	}
@@ -208,9 +290,13 @@ blueprint_place :: proc(bp: ^Blueprint, props: ^Props) -> bool {
 // it came from there and that is free, and otherwise in the bag, in the slot it came from if that is free, and then in
 // the bar, which may be left out. If there is no room anywhere, the copy is still carried and the player puts it down
 // somewhere.
-blueprint_cancel :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.Container, hotbar: ^inventory.Container = nil) -> Cancel_Result {
+blueprint_cancel :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.Container, hotbar: ^inventory.Container = nil, wall: ^inventory.Container = nil) -> Cancel_Result {
 	if !bp.active {
 		return .Nothing
+	}
+	if bp.dispenser && bp.origin == .Wall && wall != nil && inventory.put(wall, bp.slot, bp.item, 1) {
+		bp^ = {}
+		return .Put_Back
 	}
 	if bp.origin == .Placed && station_problem(props, bp.from.kind, bp.from.x, bp.from.z, bp.from.quarter) == .None {
 		if lab.placed_add(&props.placed, bp.from) {
@@ -218,7 +304,7 @@ blueprint_cancel :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.Containe
 			return .Put_Back
 		}
 	}
-	item := station_item(bp.kind)
+	item := blueprint_item(bp)
 	if hotbar != nil && bp.origin == .Hotbar && inventory.put(hotbar, bp.slot, item, 1) {
 		bp^ = {}
 		return .In_Bar
@@ -240,7 +326,7 @@ blueprint_stow :: proc(bp: ^Blueprint, bag, hotbar: ^inventory.Container, slot: 
 	if !bp.active {
 		return .Nothing
 	}
-	item := station_item(bp.kind)
+	item := blueprint_item(bp)
 	if inventory.put(hotbar, slot, item, 1) || inventory.add(hotbar, item, 1) == 1 {
 		bp^ = {}
 		return .In_Bar
@@ -279,6 +365,10 @@ blueprint_words :: proc(problem: Blueprint_Problem) -> string {
 		return "a vessel is in the way"
 	case .Too_Many:
 		return "no room for another station"
+	case .Off_Wall:
+		return "it has to go on a mount of the wall"
+	case .Mount_Taken:
+		return "that mount has a dispenser already"
 	}
 	return ""
 }

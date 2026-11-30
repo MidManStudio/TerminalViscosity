@@ -73,6 +73,10 @@ blueprint_box_for :: proc(bp: ^carry.Blueprint) -> Blueprint_Box {
 // bar on the side that the front of the station is turned to. It is drawn without writing depth, so it never hides what
 // is behind it, and with both faces, so it shows from inside as well.
 blueprint_draw :: proc(bp: ^carry.Blueprint) {
+	if bp.active && bp.dispenser {
+		blueprint_draw_dispenser(bp)
+		return
+	}
 	if !bp.active || bp.kind == .None {
 		return
 	}
@@ -108,6 +112,41 @@ blueprint_draw :: proc(bp: ^carry.Blueprint) {
 		bar.x0, bar.x1 = bp.x + fx - 0.012, bp.x + fx + 0.012
 	}
 	blueprint_box_quads(bar, edge)
+	rlgl.End()
+	rlgl.DrawRenderBatchActive()
+	rlgl.EnableDepthMask()
+	rlgl.EnableBackfaceCulling()
+}
+
+// The carried dispenser, as a see-through box the size of the bottle with its arm and nozzle, over the mount that the
+// crosshair is on. It is drawn the same way as a station, red when it cannot be put down. Off every mount it is not drawn,
+// and the line under the crosshair says why.
+blueprint_draw_dispenser :: proc(bp: ^carry.Blueprint) {
+	if bp.mount < 0 {
+		return
+	}
+	low, high := lab.dispenser_aim_box(bp.mount)
+	b := Blueprint_Box{low.x, low.y, low.z, high.x, high.y, high.z}
+	fill, _, edge := blueprint_colors(bp.ok)
+	rlgl.DrawRenderBatchActive()
+	rlgl.DisableBackfaceCulling()
+	rlgl.DisableDepthMask()
+	rlgl.Begin(rlgl.QUADS)
+	blueprint_box_quads(b, fill)
+	t := BLUEPRINT_EDGE
+	for y in ([2]f32{b.y0, b.y1}) {
+		for z in ([2]f32{b.z0, b.z1}) {
+			blueprint_box_quads({b.x0 - t, y - t, z - t, b.x1 + t, y + t, z + t}, edge)
+		}
+		for x in ([2]f32{b.x0, b.x1}) {
+			blueprint_box_quads({x - t, y - t, b.z0 - t, x + t, y + t, b.z1 + t}, edge)
+		}
+	}
+	for x in ([2]f32{b.x0, b.x1}) {
+		for z in ([2]f32{b.z0, b.z1}) {
+			blueprint_box_quads({x - t, b.y0 - t, z - t, x + t, b.y1 + t, z + t}, edge)
+		}
+	}
 	rlgl.End()
 	rlgl.DrawRenderBatchActive()
 	rlgl.EnableDepthMask()

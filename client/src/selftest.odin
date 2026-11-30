@@ -748,7 +748,7 @@ selftest_stock :: proc(failures: ^int) {
 	for s in screens {
 		w, h := s.x, s.y
 		panel := book_panel(w, h)
-		boxes: [22 + 6 + 3][4]f32
+		boxes: [12 + 6 + 3][4]f32
 		n := 0
 		for c in 0 ..< STOCK_CONTAINERS {
 			for slot in 0 ..< stock_slot_count(c) {
@@ -817,9 +817,9 @@ selftest_stock :: proc(failures: ^int) {
 	for c in 0 ..< STOCK_CONTAINERS {
 		counts &&= stock_slot_count(c) == stock_container(&probe, c).size
 	}
-	check(failures, counts, "the screen has a slot for every slot of the bag, the wall and the bar")
+	check(failures, counts, "the screen has a slot for every slot of the bag and the bar")
 	check(failures, hotbar_slot_size(640, 360) >= 44 && hotbar_slot_size(1600, 720) == 72, "a slot of the bar is a tenth of the height, and at least 44 pixels across even on a screen that is only 360 high")
-	check(failures, all_on, "every slot of the bag, the wall and the bar, and the close button, is on the screen, on every screen shape")
+	check(failures, all_on, "every slot of the bag and the bar, and the close button, is on the screen, on every screen shape")
 	check(failures, all_in, "and inside the panel")
 	check(failures, none_over, "and none lies on another, nor do the bag and pick up buttons lie on another button, nor the slots of the bar on any button of the lab")
 	check(failures, big_enough, "and every slot is at least 44 pixels across")
@@ -836,55 +836,64 @@ selftest_stock :: proc(failures: ^int) {
 	ethanol := inventory.Item{.Dispenser, u16(chemistry.Id.Ethanol)}
 	acid := inventory.Item{.Dispenser, u16(chemistry.Id.Sulfuric_Acid)}
 
-	changed := stock_update(&ui, &st, centre(w, h, STOCK_WALL, 1), true, false, w, h)
+	// Dispensers are dragged like anything else: the wall is not on this screen, they go to it by being carried.
+	inventory.put(&st.bag, 1, ethanol, 1)
+	inventory.put(&st.bag, 2, acid, 1)
+	changed := stock_update(&ui, &st, centre(w, h, STOCK_BAG, 1), true, false, w, h)
 	check(failures, !changed && dragdrop.is_dragging(&ui.drag), "a press on a dispenser starts a drag and changes nothing")
 	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, false, w, h)
 	check(failures, !changed && ui.drag.hover == STOCK_BAG * inventory.MAX_SLOTS && ui.drag.hover_ok, "carried over an empty slot of the bag, the drag is over it and it takes the dispenser")
 	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, true, w, h)
-	check(failures, changed && !dragdrop.is_dragging(&ui.drag) && st.wall.slots[1].count == 0 && st.bag.slots[0] == (inventory.Slot{ethanol, 1}), "letting go over it moves the dispenser from the wall to the bag")
+	check(failures, changed && !dragdrop.is_dragging(&ui.drag) && st.bag.slots[1].count == 0 && st.bag.slots[0] == (inventory.Slot{ethanol, 1}), "letting go over it moves the dispenser to that slot")
 
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, 5), true, false, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 5), true, false, w, h)
 	check(failures, !changed && !dragdrop.is_dragging(&ui.drag), "a press on an empty slot starts no drag")
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 5), false, true, w, h)
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 5), false, true, w, h)
 
 	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, 6), false, true, w, h)
-	check(failures, changed && st.bag.slots[0].count == 0 && st.wall.slots[6] == (inventory.Slot{ethanol, 1}), "from the bag to another mount of the wall")
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 2), false, false, w, h)
+	check(failures, ui.drag.hover == STOCK_BAG * inventory.MAX_SLOTS + 2 && !ui.drag.hover_ok, "over a slot that holds another dispenser, the drag is over it and it does not take it")
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 2), false, true, w, h)
+	check(failures, !changed && st.bag.slots[0] == (inventory.Slot{ethanol, 1}) && st.bag.slots[2].item == acid && !dragdrop.is_dragging(&ui.drag), "and letting go there changes nothing and swaps nothing")
 
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), true, false, w, h)
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 2), false, false, w, h)
-	check(failures, ui.drag.hover == STOCK_WALL * inventory.MAX_SLOTS + 2 && !ui.drag.hover_ok, "over a slot that holds another dispenser, the drag is over it and it does not take it")
-	acetic := st.wall.slots[0]
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, 2), false, true, w, h)
-	check(failures, !changed && st.wall.slots[0] == acetic && st.wall.slots[2].item == acid && !dragdrop.is_dragging(&ui.drag), "and letting go there changes nothing and swaps nothing")
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, true, w, h)
+	check(failures, !changed && st.bag.slots[0] == (inventory.Slot{ethanol, 1}), "letting go on the slot it came from changes nothing")
 
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), false, true, w, h)
-	check(failures, !changed && st.wall.slots[0] == acetic, "letting go on the slot it came from changes nothing")
-
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), true, false, w, h)
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
 	changed = stock_update(&ui, &st, {2, 2}, false, true, w, h)
-	check(failures, !changed && st.wall.slots[0] == acetic && !dragdrop.is_dragging(&ui.drag), "letting go away from every slot cancels the drag")
+	check(failures, !changed && st.bag.slots[0] == (inventory.Slot{ethanol, 1}) && !dragdrop.is_dragging(&ui.drag), "letting go away from every slot cancels the drag")
 
 	st.bag.locked = true
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 3), false, true, w, h)
-	check(failures, !changed && st.wall.slots[0] == acetic, "a locked bag takes nothing")
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	check(failures, !dragdrop.is_dragging(&ui.drag), "nothing can be taken from a locked bag")
 	st.bag.locked = false
-	st.wall.locked = true
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 0), true, false, w, h)
-	check(failures, !dragdrop.is_dragging(&ui.drag), "and nothing can be taken from a locked wall")
-	st.wall.locked = false
+	st.hotbar.locked = true
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_HOTBAR, 1), false, true, w, h)
+	check(failures, !changed && st.bag.slots[0] == (inventory.Slot{ethanol, 1}) && st.hotbar.slots[1].count == 0, "and a locked bar takes nothing")
+	st.hotbar.locked = false
 
+	// The wall is not touched by this screen, and its taps follow its mounts: the three dispensers it starts with.
 	station: carry.Station
 	carry.station_init(&station)
 	carry.station_sync(&station, &st.wall)
-	check(failures, station.items[1].compound == 0 && station.items[6].compound == u16(chemistry.Id.Ethanol) && station.items[0].compound == u16(chemistry.Id.Acetic_Acid), "the taps follow the wall: the ethanol tap is now at mount 7")
+	check(failures, station.items[0].compound == u16(chemistry.Id.Acetic_Acid) && station.items[1].compound == u16(chemistry.Id.Ethanol) && station.items[2].compound == u16(chemistry.Id.Sulfuric_Acid) && st.wall.slots[1].count == 1, "the wall is left as it was: the taps still follow its mounts")
 
-	// A station in the bag: dragged it moves like a dispenser, tapped it is to be carried, and it cannot go on the wall.
+	// A tap on a dispenser of the bag asks for it to be carried, with free hands, and carries nothing with full ones.
+	ui.hands_free = true
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, true, w, h)
+	check(failures, !changed && ui.carry_slot == 0 && ui.carry_container == STOCK_BAG && st.bag.slots[0] == (inventory.Slot{ethanol, 1}), "a tap on a dispenser of the bag asks for it to be carried and moves nothing")
+	ui.hands_free = false
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, true, w, h)
+	check(failures, !changed && ui.carry_slot == -1, "a tap on it with the hands full carries nothing")
+	ui.hands_free = true
+
+	// A station in the bag: dragged it moves like a dispenser, and tapped it is to be carried.
 	scale := inventory.Item{.Scale, 0}
 	inventory.put(&st.bag, 6, scale, 1)
-	ui.hands_free = true
 	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 6), true, false, w, h)
 	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 6), false, true, w, h)
 	check(failures, !changed && ui.carry_slot == 6 && st.bag.slots[6] == (inventory.Slot{scale, 1}), "a tap on a station of the bag asks for it to be carried and moves nothing")
@@ -892,38 +901,12 @@ selftest_stock :: proc(failures: ^int) {
 	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), false, false, w, h)
 	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), false, true, w, h)
 	check(failures, changed && ui.carry_slot == -1 && st.bag.slots[7] == (inventory.Slot{scale, 1}) && st.bag.slots[6].count == 0, "dragged to another slot it moves there and is not carried")
-	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), true, false, w, h)
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, 8), false, false, w, h)
-	check(failures, ui.drag.hover == STOCK_WALL * inventory.MAX_SLOTS + 8 && !ui.drag.hover_ok, "a station over a mount of the wall is not taken")
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, 8), false, true, w, h)
-	check(failures, !changed && ui.carry_slot == -1 && st.bag.slots[7].item == scale && st.wall.slots[8].count == 0, "and letting go there leaves it in the bag")
-	ui.hands_free = false
-	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), false, true, w, h)
-	check(failures, !changed && ui.carry_slot == -1, "a tap with the hands full carries nothing")
-	ui.hands_free = true
-	inventory.put(&st.bag, 8, inventory.Item{.Dispenser, u16(chemistry.Id.Ethanol)}, 1)
-	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 8), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 8), false, true, w, h)
-	check(failures, !changed && ui.carry_slot == -1, "a tap on a dispenser carries nothing")
-	// A tap on a dispenser of the wall carries nothing, even where the bag has a station under the same number.
-	mount := 0
-	for mount < lab.DISPENSER_COUNT && st.wall.slots[mount].count == 0 {
-		mount += 1
-	}
-	inventory.take(&st.bag, mount, 1)
-	inventory.put(&st.bag, mount, scale, 1)
-	stock_update(&ui, &st, centre(w, h, STOCK_WALL, mount), true, false, w, h)
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_WALL, mount), false, true, w, h)
-	check(failures, !changed && ui.carry_slot == -1, "nor does a tap on a dispenser of the wall, whatever the bag holds at that number")
 	// A drag that began on a station and is let go over no slot is not a tap, whichever slot it began on.
-	inventory.take(&st.bag, 0, 1)
-	inventory.put(&st.bag, 0, scale, 1)
-	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), true, false, w, h)
+	stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), true, false, w, h)
 	changed = stock_update(&ui, &st, {2, 2}, false, true, w, h)
-	check(failures, !changed && ui.carry_slot == -1 && st.bag.slots[0] == (inventory.Slot{scale, 1}), "letting go over no slot is no tap and moves nothing")
+	check(failures, !changed && ui.carry_slot == -1 && st.bag.slots[7] == (inventory.Slot{scale, 1}), "letting go over no slot is no tap and moves nothing")
 	// With no drag going on a release is nothing.
-	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 0), false, true, w, h)
+	changed = stock_update(&ui, &st, centre(w, h, STOCK_BAG, 7), false, true, w, h)
 	check(failures, !changed && ui.carry_slot == -1, "a release with no drag is not a tap")
 
 	// The bar: a station is dragged into it from the bag and out of it, a dispenser is not taken, and a tap on a station in it
@@ -941,9 +924,15 @@ selftest_stock :: proc(failures: ^int) {
 	check(failures, changed && bar.hotbar.slots[2] == (inventory.Slot{scale, 1}) && bar.bag.slots[4].count == 0, "and letting go there puts it in the bar")
 	stock_update(&bui, &bar, centre(w, h, STOCK_BAG, 5), true, false, w, h)
 	stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 3), false, false, w, h)
-	check(failures, bui.drag.hover == STOCK_HOTBAR * inventory.MAX_SLOTS + 3 && !bui.drag.hover_ok, "a dispenser over a slot of the bar is not taken")
+	check(failures, bui.drag.hover == STOCK_HOTBAR * inventory.MAX_SLOTS + 3 && bui.drag.hover_ok, "a dispenser over a slot of the bar is taken as well")
 	changed = stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 3), false, true, w, h)
-	check(failures, !changed && bar.hotbar.slots[3].count == 0 && bar.bag.slots[5].count == 1, "and letting go there leaves it in the bag")
+	check(failures, changed && bar.hotbar.slots[3] == (inventory.Slot{ethanol, 1}) && bar.bag.slots[5].count == 0, "and letting go there puts it in the bar")
+	bui.hands_free = true
+	stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 3), true, false, w, h)
+	changed = stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 3), false, true, w, h)
+	check(failures, !changed && bui.carry_slot == 3 && bui.carry_container == STOCK_HOTBAR, "a tap on a dispenser of the bar asks for it to be carried")
+	inventory.take(&bar.hotbar, 3, 1)
+	inventory.put(&bar.bag, 5, ethanol, 1)
 	bui.hands_free = true
 	stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 2), true, false, w, h)
 	changed = stock_update(&bui, &bar, centre(w, h, STOCK_HOTBAR, 2), false, true, w, h)

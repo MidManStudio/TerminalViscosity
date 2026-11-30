@@ -7,8 +7,8 @@ package main
 
 import rl "vendor:raylib"
 import "carry"
-import "lab"
 import "chem"
+import "inventory"
 import "core:fmt"
 import "core:strconv"
 
@@ -448,13 +448,13 @@ soap_label :: proc(sp: ^carry.Soap) -> (label: cstring, ready: bool) {
 }
 
 // The line about a station that the crosshair is on, which can be picked up unless a vessel stands on it.
-draw_pickup_readout :: proc(w, h: f32, kind: lab.Station_Kind, busy: bool, line: int) {
-	buf: [64]u8
+draw_pickup_readout :: proc(w, h: f32, name: string, busy: bool, line: int) {
+	buf: [96]u8
 	text: string
 	if busy {
-		text = fmt.bprintf(buf[:63], "%v: take the vessel off first", carry.station_name(kind))
+		text = fmt.bprintf(buf[:95], "%v: take the vessel off first", name)
 	} else {
-		text = fmt.bprintf(buf[:63], "%v: pick it up to move it", carry.station_name(kind))
+		text = fmt.bprintf(buf[:95], "%v: pick it up to move it", name)
 	}
 	buf[len(text)] = 0
 	font := i32(max(f32(16), h * 0.032))
@@ -464,8 +464,9 @@ draw_pickup_readout :: proc(w, h: f32, kind: lab.Station_Kind, busy: bool, line:
 
 // The line about the station that is carried: what it is, and whether it can be put down where it is or why not.
 draw_blueprint_readout :: proc(w, h: f32, bp: ^carry.Blueprint, line: int) {
-	buf: [80]u8
-	text := fmt.bprintf(buf[:79], "%v: %v", carry.station_name(bp.kind), carry.blueprint_words(bp.problem))
+	buf: [128]u8
+	name_buf: [64]u8
+	text := fmt.bprintf(buf[:127], "%v: %v", blueprint_label(bp, name_buf[:]), carry.blueprint_words(bp.problem))
 	buf[len(text)] = 0
 	font := i32(max(f32(16), h * 0.032))
 	y := i32(h * 0.5) + i32(max(f32(30), h * 0.075)) + 24 + i32(line) * (font + font / 3)
@@ -521,4 +522,34 @@ draw_scale_readout :: proc(w, h: f32, grams: f32, loaded: bool, zeroed: bool, li
 	font := i32(max(f32(16), h * 0.032))
 	y := i32(h * 0.5) + i32(max(f32(30), h * 0.075)) + 24 + i32(line) * (font + font / 3)
 	draw_text_centered(cstring(raw_data(buf[:])), i32(w * 0.5), y, font, {60, 230, 215, 255})
+}
+
+// What an item that can be carried is called: a station by its name, and a dispenser by the compound in it.
+item_label :: proc(item: inventory.Item, buf: []u8) -> string {
+	if item.kind == .Dispenser {
+		_, name := dispenser_look(item)
+		return fmt.bprintf(buf, "%v dispenser", name)
+	}
+	return carry.station_name(carry.item_station(item))
+}
+
+// What the copy that is carried is called.
+blueprint_label :: proc(bp: ^carry.Blueprint, buf: []u8) -> string {
+	return item_label(carry.blueprint_item(bp), buf)
+}
+
+// What the thing that the pick up button is on is called: a station, or the dispenser on a mount of the wall.
+pickup_label :: proc(pk: ^carry.Pickup, props: ^carry.Props, wall: ^inventory.Container, buf: []u8) -> string {
+	if pk.index >= 0 && pk.index < props.placed.count {
+		return carry.station_name(props.placed.items[pk.index].kind)
+	}
+	if pk.mount >= 0 && pk.mount < wall.size {
+		return item_label(wall.slots[pk.mount].item, buf)
+	}
+	return ""
+}
+
+// What to do with the copy: where it goes.
+place_hint :: proc(bp: ^carry.Blueprint) -> string {
+	return bp.dispenser ? "aim at a mount of the wall and press place" : "aim at a counter and press place"
 }

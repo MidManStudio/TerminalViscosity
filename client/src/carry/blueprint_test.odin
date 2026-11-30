@@ -5,6 +5,7 @@
 
 package carry
 
+import "../chemistry"
 import "../inventory"
 import "../lab"
 import "core:math"
@@ -79,10 +80,9 @@ choosing_a_station_in_the_bag_takes_it_out_of_the_bag :: proc(t: ^testing.T) {
 	bag: inventory.Container
 	inventory.container_init(&bag, BAG_SIZE)
 	inventory.put(&bag, 3, station_item(.Scale), 1)
-	inventory.put(&bag, 5, {.Dispenser, 2}, 1)
 	bp: Blueprint
 	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, 4), "an empty slot")
-	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, 5), "a dispenser is not a station")
+	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, 5), "another empty slot")
 	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, -1), "no slot -1")
 	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, BAG_SIZE), "no slot past the end")
 	props.held = 0
@@ -96,7 +96,7 @@ choosing_a_station_in_the_bag_takes_it_out_of_the_bag :: proc(t: ^testing.T) {
 	testing.expect_value(t, bp.slot, 3)
 	testing.expect_value(t, bp.quarter, u8(0))
 	testing.expect_value(t, bag.slots[3], inventory.Slot{})
-	testing.expect_value(t, bag.slots[5], inventory.Slot{{.Dispenser, 2}, 1}) // the rest is as it was
+	testing.expect_value(t, bag.slots[5], inventory.Slot{}) // the rest is as it was
 	inventory.put(&bag, 6, station_item(.Hot_Plate), 1)
 	testing.expect(t, !blueprint_take_from_bag(&bp, props, &bag, 6), "one is carried already")
 	testing.expect_value(t, bag.slots[6], inventory.Slot{{.Hot_Plate, 0}, 1})
@@ -673,4 +673,187 @@ only_plates :: proc(placed: ^lab.Placed) {
 	for placed.count > 3 {
 		lab.placed_remove(placed, 3)
 	}
+}
+
+// ---- dispensers ----
+
+// A wall as the lab starts it: acetic acid, ethanol and sulfuric acid on the first three mounts.
+starting_wall :: proc() -> inventory.Container {
+	wall: inventory.Container
+	wall_default(&wall)
+	return wall
+}
+
+ETHANOL_DISPENSER :: inventory.Item{.Dispenser, u16(chemistry.Id.Ethanol)}
+
+// Aims the copy at the point (y, z) of the board of the bottle wall from `x` metres of the room, looking straight at it.
+aim_at_board :: proc(bp: ^Blueprint, props: ^Props, wall: ^inventory.Container, from_x, y, z: f32) {
+	eye := Vec3{from_x, 1.6, z}
+	target := Vec3{lab.MOUNT_PLANE_X, y, z}
+	d := target - eye
+	length := math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+	blueprint_aim_ray(bp, props, eye, d / length, wall)
+}
+
+@(test)
+a_dispenser_is_picked_up_from_its_mount_and_goes_back_to_it_or_into_the_bag :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	wall := starting_wall()
+	bag: inventory.Container
+	inventory.container_init(&bag, BAG_SIZE)
+	bp: Blueprint
+	testing.expect(t, !blueprint_pick_up_mount(&bp, props, &wall, 5), "a mount with no dispenser")
+	testing.expect(t, !blueprint_pick_up_mount(&bp, props, &wall, -1) && !blueprint_pick_up_mount(&bp, props, &wall, lab.DISPENSER_COUNT), "no such mount")
+	props.held = 0
+	testing.expect(t, !blueprint_pick_up_mount(&bp, props, &wall, 1), "the hands are full")
+	props.held = -1
+	testing.expect(t, !bp.active && wall.slots[1].count == 1, "none of those started anything")
+	testing.expect(t, blueprint_pick_up_mount(&bp, props, &wall, 1), "the dispenser of mount 1")
+	testing.expect(t, bp.active && bp.dispenser && bp.kind == .None && bp.item == ETHANOL_DISPENSER && bp.origin == .Wall && bp.slot == 1, "it is the copy, from the wall")
+	testing.expect_value(t, blueprint_item(&bp), ETHANOL_DISPENSER)
+	testing.expect_value(t, bp.mount, 1) // it starts out aimed at its own mount
+	testing.expect_value(t, wall.slots[1], inventory.Slot{})
+	testing.expect(t, !blueprint_pick_up_mount(&bp, props, &wall, 2), "one is carried already")
+	testing.expect_value(t, wall.slots[2].count, u16(1))
+	// Cancelled, it goes back to its mount.
+	testing.expect_value(t, blueprint_cancel(&bp, props, &bag, nil, &wall), Cancel_Result.Put_Back)
+	testing.expect_value(t, wall.slots[1], inventory.Slot{ETHANOL_DISPENSER, 1})
+	testing.expect(t, !bp.active, "and nothing is carried")
+	// If something else took its mount meanwhile, it goes into the bag, with what is in it.
+	blueprint_pick_up_mount(&bp, props, &wall, 1)
+	inventory.put(&wall, 1, {.Dispenser, u16(chemistry.Id.Water)}, 1)
+	testing.expect_value(t, blueprint_cancel(&bp, props, &bag, nil, &wall), Cancel_Result.In_Bag)
+	testing.expect_value(t, inventory.count_of(&bag, ETHANOL_DISPENSER), 1)
+	testing.expect_value(t, wall.slots[1].item.arg, u16(chemistry.Id.Water))
+	// With no wall given there is nowhere to put it back but the bag.
+	blueprint_pick_up_mount(&bp, props, &wall, 0)
+	testing.expect_value(t, blueprint_cancel(&bp, props, &bag), Cancel_Result.In_Bag)
+	testing.expect_value(t, inventory.count_of(&bag, inventory.Item{.Dispenser, u16(chemistry.Id.Acetic_Acid)}), 1)
+}
+
+@(test)
+a_dispenser_is_aimed_at_the_wall_and_snaps_to_the_mount_under_the_crosshair :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	wall := starting_wall()
+	bp: Blueprint
+	blueprint_pick_up_mount(&bp, props, &wall, 1)
+	z := proc(i: int) -> f32 {return lab.dispenser_nozzle(i).z}
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, z(1)) // the mount that it came from, empty now
+	testing.expect(t, bp.ok && bp.mount == 1 && bp.problem == .None, "the mount it came from is free")
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, z(5))
+	testing.expect(t, bp.ok && bp.mount == 5, "a free mount")
+	testing.expect(t, abs(bp.x - lab.MOUNT_PLANE_X) < 0.001 && abs(bp.y - 2.1) < 0.01 && abs(bp.z - z(5)) < 0.01, "the crosshair is on the board")
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, z(5) + 0.3)
+	testing.expect(t, bp.ok && bp.mount == 5, "a little off the middle it is the same mount")
+	// From the side, looking across the room at a slant, it is where the line meets the board that counts.
+	slant_eye := Vec3{10.4, 1.6, z(5) - 0.9}
+	slant := Vec3{lab.MOUNT_PLANE_X, 2.1, z(5)} - slant_eye
+	blueprint_aim_ray(&bp, props, slant_eye, slant / math.sqrt(slant.x * slant.x + slant.y * slant.y + slant.z * slant.z), &wall)
+	testing.expect(t, bp.ok && bp.mount == 5 && abs(bp.z - z(5)) < 0.01, "a slanting line is followed to where it meets the board")
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, z(2))
+	testing.expect(t, !bp.ok && bp.mount == 2 && bp.problem == .Mount_Taken, "a mount with a dispenser is taken")
+	aim_at_board(&bp, props, &wall, 10.4, 1.0, z(5))
+	testing.expect(t, !bp.ok && bp.mount == -1 && bp.problem == .Off_Wall, "under the board it is on no mount")
+	aim_at_board(&bp, props, &wall, 11.0, 3.0, z(5)) // from nearer, so that it is not too far to reach
+	testing.expect(t, !bp.ok && bp.mount == -1 && bp.problem == .Off_Wall, "and over it")
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, z(9) + 0.7)
+	testing.expect(t, !bp.ok && bp.mount == -1 && bp.problem == .Off_Wall, "and past the last mount")
+	aim_at_board(&bp, props, &wall, 8.5, 2.1, z(5)) // 3.4 m from the board
+	testing.expect(t, !bp.ok && bp.problem == .Out_Of_Reach && bp.mount == 5, "too far to reach, but the mount is known")
+	blueprint_aim_ray(&bp, props, {10.4, 1.6, 0}, {-1, 0, 0}, &wall) // looking away from the wall
+	testing.expect(t, !bp.ok && bp.problem == .Off_Wall && bp.mount == -1, "looking away from the wall")
+	blueprint_aim_ray(&bp, props, {10.4, 1.6, 0}, {1, 0, 0})
+	testing.expect(t, !bp.ok && bp.problem == .Off_Wall, "with no wall to hang it on")
+	blueprint_aim_ray(&bp, props, {10.4, 1.6, 0}, {0, 0, 1}, &wall) // looking along the wall, never reaching it
+	testing.expect(t, !bp.ok && bp.problem == .Off_Wall && bp.mount == -1, "looking along the wall")
+	testing.expect_value(t, blueprint_words(.Off_Wall), "it has to go on a mount of the wall")
+	testing.expect_value(t, blueprint_words(.Mount_Taken), "that mount has a dispenser already")
+	// A dispenser does not turn.
+	blueprint_rotate(&bp)
+	testing.expect_value(t, bp.quarter, u8(0))
+}
+
+@(test)
+a_dispenser_is_put_on_a_free_mount_and_the_tap_follows :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	wall := starting_wall()
+	bp: Blueprint
+	blueprint_pick_up_mount(&bp, props, &wall, 1)
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, lab.dispenser_nozzle(2).z) // a taken mount
+	testing.expect(t, !blueprint_place(&bp, props, &wall) && bp.active, "not on a taken mount")
+	testing.expect_value(t, wall.slots[2].item.arg, u16(chemistry.Id.Sulfuric_Acid))
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, lab.dispenser_nozzle(6).z)
+	testing.expect(t, !blueprint_place(&bp, props), "not with no wall")
+	testing.expect(t, blueprint_place(&bp, props, &wall), "on a free mount")
+	testing.expect(t, !bp.active, "and nothing is carried")
+	testing.expect_value(t, wall.slots[6], inventory.Slot{ETHANOL_DISPENSER, 1})
+	testing.expect_value(t, wall.slots[1], inventory.Slot{})
+	st: Station
+	station_init(&st)
+	station_sync(&st, &wall)
+	testing.expect_value(t, st.items[6].compound, u16(chemistry.Id.Ethanol))
+	testing.expect_value(t, st.items[1].compound, u16(0)) // the tap of the mount it left is dry
+	// A dispenser that is not ok is not put down, and neither is one that is not carried.
+	testing.expect(t, !blueprint_place(&bp, props, &wall), "nothing carried")
+	blueprint_pick_up_mount(&bp, props, &wall, 6)
+	bp.ok, bp.mount = false, 7
+	testing.expect(t, !blueprint_place(&bp, props, &wall) && wall.slots[7].count == 0, "not ok, not put down")
+	bp.ok = true
+	testing.expect(t, blueprint_place(&bp, props, &wall) && wall.slots[7].count == 1, "ok and aimed at mount 7")
+}
+
+@(test)
+a_dispenser_goes_between_the_bag_the_bar_and_the_wall_with_what_is_in_it :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	wall := starting_wall()
+	bag, bar: inventory.Container
+	inventory.container_init(&bag, BAG_SIZE)
+	inventory.container_init(&bar, HOTBAR_SIZE, {.Benchable})
+	inventory.put(&bag, 4, ETHANOL_DISPENSER, 1)
+	bp: Blueprint
+	testing.expect(t, blueprint_take_from_bag(&bp, props, &bag, 4), "a dispenser in the bag")
+	testing.expect(t, bp.dispenser && bp.item == ETHANOL_DISPENSER && bp.origin == .Bag && bp.slot == 4 && bp.mount == -1, "it is the copy, from the bag")
+	testing.expect_value(t, bag.slots[4], inventory.Slot{})
+	// Stowed in the bar, in the slot asked for.
+	testing.expect_value(t, blueprint_stow(&bp, &bag, &bar, 2), Cancel_Result.In_Bar)
+	testing.expect_value(t, bar.slots[2], inventory.Slot{ETHANOL_DISPENSER, 1})
+	// Taken from the bar, aimed at the wall, put on a mount.
+	testing.expect(t, blueprint_take_from(&bp, props, &bar, 2, .Hotbar), "from the bar")
+	aim_at_board(&bp, props, &wall, 10.4, 2.1, lab.dispenser_nozzle(8).z)
+	testing.expect(t, blueprint_place(&bp, props, &wall), "put on a mount")
+	testing.expect_value(t, wall.slots[8], inventory.Slot{ETHANOL_DISPENSER, 1})
+	testing.expect_value(t, bar.slots[2], inventory.Slot{})
+	// Cancelled from the bar it goes back to its own slot.
+	inventory.put(&bar, 3, ETHANOL_DISPENSER, 1)
+	blueprint_take_from(&bp, props, &bar, 3, .Hotbar)
+	testing.expect_value(t, blueprint_cancel(&bp, props, &bag, &bar, &wall), Cancel_Result.In_Bar)
+	testing.expect_value(t, bar.slots[3], inventory.Slot{ETHANOL_DISPENSER, 1})
+}
+
+@(test)
+the_pick_up_button_finds_a_dispenser_on_the_wall_and_a_station_if_that_is_nearer :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	wall := starting_wall()
+	pk: Pickup
+	look := proc(z: f32) -> View {return view_toward({10.4, 1.9, z}, {11.85, 2.1, z})}
+	testing.expect(t, pickup_aim(&pk, props, look(lab.dispenser_nozzle(1).z), &wall), "looking at the bottle of mount 1")
+	testing.expect(t, pk.mount == 1 && pk.index == -1 && !pk.busy, "it is a dispenser, and it is not busy")
+	testing.expect(t, !pickup_aim(&pk, props, look(lab.dispenser_nozzle(5).z), &wall), "an empty mount has nothing to pick up")
+	testing.expect(t, pk.mount == -1 && pk.index == -1, "and says so")
+	testing.expect(t, !pickup_aim(&pk, props, look(lab.dispenser_nozzle(1).z)), "without the wall there is only the stations")
+	// Far away the bottle cannot be reached.
+	far := view_toward({8.5, 1.9, lab.dispenser_nozzle(1).z}, {11.85, 2.1, lab.dispenser_nozzle(1).z})
+	testing.expect(t, !pickup_aim(&pk, props, far, &wall), "3 m away is too far")
+	// A station is still found, and has no mount.
+	testing.expect(t, pickup_aim(&pk, props, eye_at_counter(-3.5, -7.63), &wall), "the hot plate")
+	testing.expect(t, pk.index >= 0 && pk.mount == -1, "it is a station")
+	// A bottle with nothing in it, which is a dispenser as well, can be picked up.
+	inventory.take(&wall, 3, 1)
+	inventory.put(&wall, 3, {.Dispenser, 0}, 1)
+	testing.expect(t, pickup_aim(&pk, props, look(lab.dispenser_nozzle(3).z), &wall) && pk.mount == 3, "an empty dispenser")
 }

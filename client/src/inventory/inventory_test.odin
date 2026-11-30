@@ -377,7 +377,7 @@ stations_go_on_a_bench_and_not_on_a_wall_and_dispensers_the_other_way_round :: p
 		testing.expect(t, !accepts(&w, item), "the wall does not")
 		testing.expect_value(t, def_of(kind).max_stack, u16(1))
 	}
-	testing.expect(t, !accepts(&row, ethanol), "the bench does not take a dispenser")
+	testing.expect(t, accepts(&row, ethanol), "the bench takes a dispenser too, which is carried to the wall the same way")
 	testing.expect(t, accepts(&w, ethanol), "and the wall does")
 }
 

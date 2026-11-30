@@ -203,7 +203,8 @@ stock_restock :: proc(s: ^Stock, placed: ^lab.Placed) -> (brought: int) {
 // The station that the crosshair is on, within reach, with nothing nearer, and which one it is in `Props.placed`.
 // `busy` is whether a vessel stands on it, which keeps it from being picked up.
 Pickup :: struct {
-	index: int,
+	index: int, // the station that the crosshair is on, or -1 when it is on a dispenser of the wall
+	mount: int, // the mount of that dispenser, or -1 when it is on a station
 	aimed: bool,
 	busy:  bool,
 }
@@ -224,18 +225,37 @@ station_busy :: proc(props: ^Props, pl: lab.Placement) -> bool {
 	return false
 }
 
-pickup_aim :: proc(pk: ^Pickup, props: ^Props, v: View) -> bool {
+pickup_aim :: proc(pk: ^Pickup, props: ^Props, v: View, wall: ^inventory.Container = nil) -> bool {
 	nearest := f32(0)
-	pk^ = {}
+	pk^ = {
+		index = -1,
+		mount = -1,
+	}
 	for i in 0 ..< props.placed.count {
 		low, high := lab.station_aim_box(props.placed.items[i])
 		if t, hit := ray_box(v.eye, -v.back, low, high); hit && t <= REACH && (!pk.aimed || t < nearest) {
 			nearest, pk.index, pk.aimed = t, i, true
 		}
 	}
+	if wall != nil {
+		for i in 0 ..< min(lab.DISPENSER_COUNT, wall.size) {
+			if wall.slots[i].count == 0 { // the wall takes nothing but dispensers
+				continue
+			}
+			low, high := lab.dispenser_aim_box(i)
+			if t, hit := ray_box(v.eye, -v.back, low, high); hit && t <= REACH && (!pk.aimed || t < nearest) {
+				nearest, pk.index, pk.mount, pk.aimed = t, -1, i, true
+			}
+		}
+	}
 	pk.aimed = pk.aimed && props.aimed == -1
-	pk.busy = pk.aimed && station_busy(props, props.placed.items[pk.index])
+	pk.busy = pk.aimed && pk.index >= 0 && station_busy(props, props.placed.items[pk.index])
 	return pk.aimed
+}
+
+// Whether an item can be carried as a copy: a station, or a dispenser.
+item_carriable :: proc(item: inventory.Item) -> bool {
+	return item_station(item) != .None || item.kind == .Dispenser
 }
 
 // Whether the pick up button would take the station now: it is aimed at, the hands are empty, and no vessel stands on it.

@@ -29,7 +29,7 @@ Item_Kind :: enum u8 {
 // What an item is. A container takes only the items that have all the tags it asks for.
 Tag :: enum u8 {
 	Mountable, // can be mounted on a wall
-	Benchable, // can stand on the bench
+	Benchable, // can be kept in the bar, and carried as a copy from there: the stations and the dispensers
 }
 
 Tags :: bit_set[Tag;u8]
@@ -54,7 +54,7 @@ Item_Def :: struct {
 def_of :: proc(kind: Item_Kind) -> Item_Def {
 	#partial switch kind {
 	case .Dispenser:
-		return {1, {.Mountable}}
+		return {1, {.Mountable, .Benchable}}
 	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint:
 		return {1, {.Benchable}}
 	}

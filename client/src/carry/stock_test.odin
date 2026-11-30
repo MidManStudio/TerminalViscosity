@@ -156,7 +156,9 @@ a_stock_is_a_bag_and_a_wall_and_a_station_is_an_item_of_the_bag :: proc(t: ^test
 	testing.expect(t, !inventory.can_move(&s.bag, 0, &s.wall, 5), "a station does not go on the wall")
 	testing.expect_value(t, s.hotbar.size, HOTBAR_SIZE)
 	testing.expect(t, inventory.can_move(&s.bag, 0, &s.hotbar, 3), "a station goes from the bag to the bar")
-	testing.expect_value(t, inventory.put(&s.hotbar, 0, {.Dispenser, 1}, 1), false) // the bar takes stations only
+	testing.expect_value(t, inventory.put(&s.hotbar, 0, {.Dispenser, 1}, 1), true) // the bar takes dispensers as well
+	testing.expect(t, inventory.can_move(&s.hotbar, 0, &s.wall, 5), "and a dispenser goes from the bar to an empty mount")
+	inventory.take(&s.hotbar, 0, 1)
 	testing.expect_value(t, inventory.put(&s.hotbar, 0, station_item(.Ice_Bath), 1), true)
 	testing.expect(t, !inventory.can_move(&s.hotbar, 0, &s.wall, 5), "and a station does not go from the bar to the wall")
 	testing.expect_value(t, inventory.count_of(&s.hotbar, station_item(.Ice_Bath)), 1)
@@ -450,4 +452,15 @@ every_station_is_an_item_and_back :: proc(t: ^testing.T) {
 	testing.expect_value(t, station_name(.Oven), "reaction oven")
 	testing.expect_value(t, station_name(.Sink), "sink")
 	testing.expect_value(t, station_name(.Paint), "paint station")
+}
+
+@(test)
+a_station_and_a_dispenser_can_be_carried_and_nothing_else_can :: proc(t: ^testing.T) {
+	for kind in lab.Station_Kind {
+		if kind != .None {
+			testing.expectf(t, item_carriable(station_item(kind)), "%v can be carried", kind)
+		}
+	}
+	testing.expect(t, item_carriable({.Dispenser, 3}) && item_carriable({.Dispenser, 0}), "a dispenser, with a compound or none")
+	testing.expect(t, !item_carriable({}), "nothing is not carried")
 }
