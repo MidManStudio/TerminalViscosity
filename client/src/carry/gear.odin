@@ -25,10 +25,15 @@ first_aid_update :: proc(fa: ^First_Aid, dt: f32) {
 	fa.cooldown = max(fa.cooldown - dt, 0)
 }
 
-// Whether the crosshair is on the cabinet within reach. A vessel under the crosshair comes first.
+// Whether the crosshair is on the cabinet within reach, wherever it hangs. A cabinet that is carried is on no wall, and
+// then nothing is aimed at. A vessel under the crosshair comes first.
 first_aid_aim :: proc(fa: ^First_Aid, props: ^Props, v: View) -> bool {
-	t, hit := ray_box(v.eye, -v.back, lab.FIRST_AID_AIM_LOW, lab.FIRST_AID_AIM_HIGH)
-	fa.aimed = hit && t <= REACH && props.aimed == -1
+	fa.aimed = false
+	if cabinet, found := lab.placed_find(&props.placed, .Cabinet); found {
+		low, high := lab.wall_aim_box(cabinet)
+		t, hit := ray_box(v.eye, -v.back, low, high)
+		fa.aimed = hit && t <= REACH && props.aimed == -1
+	}
 	return fa.aimed
 }
 

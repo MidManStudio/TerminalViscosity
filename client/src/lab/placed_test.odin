@@ -28,7 +28,7 @@ placed_lab_without_stations :: proc() -> ^Layout {
 @(test)
 the_stations_start_where_they_have_always_stood :: proc(t: ^testing.T) {
 	p := default_placed()
-	testing.expect_value(t, p.count, 9)
+	testing.expect_value(t, p.count, 11)
 	testing.expect_value(t, p.items[0].kind, Station_Kind.Hot_Plate)
 	testing.expect_value(t, p.items[1].kind, Station_Kind.Ice_Bath)
 	testing.expect_value(t, p.items[2].kind, Station_Kind.Scale)
@@ -38,10 +38,12 @@ the_stations_start_where_they_have_always_stood :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.items[6], Placement{.Oven, 3.0, -7.63, 0})
 	testing.expect_value(t, p.items[7], Placement{.Sink, -11.63, -4.2, 0})
 	testing.expect_value(t, p.items[8], Placement{.Paint, -11.63, 2.0, 0})
+	testing.expect_value(t, p.items[9], Placement{.Rack, 8.8, 7.9, 0})
+	testing.expect_value(t, p.items[10], Placement{.Cabinet, -8.2, -7.93, 0})
 	testing.expect(t, placed_rect_close(world_plate(p.items[0]), HOT_PLATE), "the hot plate is where HOT_PLATE is")
 	testing.expect(t, placed_rect_close(world_plate(p.items[1]), ICE_BATH), "the ice bath is where ICE_BATH is")
 	testing.expect(t, placed_rect_close(world_plate(p.items[2]), SCALE_PLATE), "the scale plate is where SCALE_PLATE is")
-	for i in 9 ..< MAX_PLACED {
+	for i in 11 ..< MAX_PLACED {
 		testing.expect_value(t, p.items[i], Placement{})
 	}
 }
@@ -183,7 +185,6 @@ a_station_is_in_the_way_of_each_fixture :: proc(t: ^testing.T) {
 		what: string,
 	}
 	cases := [?]Case {
-		{8.8, 7.63, "the loadout rack"},
 		{-10.4, -7.62, "the first vial rack"},
 		{-9.6, -7.62, "the second vial rack"},
 		{-8.0, 7.62, "the third vial rack"},
@@ -350,7 +351,7 @@ the_stations_are_written_and_read_back_as_they_were :: proc(t: ^testing.T) {
 	d := default_placed()
 	text := placed_serialize(&d)
 	defer delete(text)
-	testing.expect_value(t, text, "placedset 9\nplaced 1 -3500 -7630 0\nplaced 2 -2400 -7630 0\nplaced 3 0 -7625 0\nplaced 4 10500 7630 0\nplaced 5 -6000 -7630 0\nplaced 6 6000 7630 0\nplaced 7 3000 -7630 0\nplaced 8 -11630 -4200 0\nplaced 9 -11630 2000 0\n")
+	testing.expect_value(t, text, "placedset 11\nplaced 1 -3500 -7630 0\nplaced 2 -2400 -7630 0\nplaced 3 0 -7625 0\nplaced 4 10500 7630 0\nplaced 5 -6000 -7630 0\nplaced 6 6000 7630 0\nplaced 7 3000 -7630 0\nplaced 8 -11630 -4200 0\nplaced 9 -11630 2000 0\nplaced 10 8800 7900 0\nplaced 11 -8200 -7930 0\n")
 	back, found, _, rejected := placed_deserialize(text)
 	testing.expect(t, found, "there was a placedset line")
 	testing.expect_value(t, rejected, 0)
@@ -385,7 +386,7 @@ a_file_with_no_placedset_line_says_nothing_about_stations :: proc(t: ^testing.T)
 lines_that_are_no_stations_are_dropped_and_lines_that_cannot_stand_are_kept_aside :: proc(t: ^testing.T) {
 	text := strings.concatenate({
 		"placedset 9\n",
-		"placed 10 0 0 0\n", // no such kind
+		"placed 99 0 0 0\n", // no such kind
 		"placed 0 0 0 0\n", // a station of no kind
 		"placed 1 x 0 0\n", // not a number
 		"placed 1 0 0 4\n", // no such turn
@@ -394,7 +395,7 @@ lines_that_are_no_stations_are_dropped_and_lines_that_cannot_stand_are_kept_asid
 		"placed 1 8000 -7630 0\n", // a good one
 		"placed 1 8100 -7630 0\n", // on top of it
 		"placed 2 0 3000 0\n", // on the floor
-		"placed 3 8800 7630 0\n", // at the loadout rack
+		"placed 3 -10400 -7620 0\n", // at the first vial rack
 	}, context.temp_allocator)
 	p, found, set_aside, rejected := placed_deserialize(text)
 	testing.expect(t, found, "found")
@@ -403,7 +404,7 @@ lines_that_are_no_stations_are_dropped_and_lines_that_cannot_stand_are_kept_asid
 	testing.expect_value(t, rejected, 3)
 	testing.expect_value(t, set_aside[0], Placement{.Hot_Plate, 8.1, -7.63, 0})
 	testing.expect_value(t, set_aside[1], Placement{.Ice_Bath, 0, 3, 0})
-	testing.expect_value(t, set_aside[2], Placement{.Scale, 8.8, 7.63, 0})
+	testing.expect_value(t, set_aside[2], Placement{.Scale, -10.4, -7.62, 0})
 	testing.expect_value(t, set_aside[3], Placement{})
 }
 
@@ -431,7 +432,7 @@ each_station_is_built_where_it_stands_and_turned_as_it_is_turned :: proc(t: ^tes
 	l := new(Layout)
 	defer free(l)
 	add_placed(l, default_placed())
-	testing.expect_value(t, l.box_count, 114) // the plate 2, the bath 8, the scale 4, the incinerator 12, the hood 5, the filler and the oven 33, the sink and the paint station 50
+	testing.expect_value(t, l.box_count, 136) // the plate 2, the bath 8, the scale 4, the incinerator 12, the hood 5, the filler and the oven 33, the sink and the paint station 50, the rack 16, the cabinet 6
 	testing.expect(t, !l.xform.on, "the transform is off again afterwards")
 	plate := l.boxes[0]
 	testing.expect(t, placed_close(plate.center.x, -3.5) && placed_close(plate.center.y, 1.12) && placed_close(plate.center.z, -7.63), "the hot plate is where it stood")
@@ -472,12 +473,12 @@ the_lab_has_room_for_as_many_stations_as_there_can_be :: proc(t: ^testing.T) {
 	add_placed(l, p)
 	testing.expect_value(t, l.box_count, before + 8 * MAX_PLACED)
 	testing.expect(t, l.box_count < MAX_BOXES, "none of them was dropped for want of room")
-	// The lab as `add_apparatus` makes it has the nine stations that it starts with, 114 boxes of them.
+	// The lab as `add_apparatus` makes it has the eleven stations that it starts with, 136 boxes of them.
 	l2 := new(Layout)
 	defer free(l2)
 	build(l2)
 	add_apparatus(l2)
-	testing.expect_value(t, l2.box_count, before + 114)
+	testing.expect_value(t, l2.box_count, before + 136)
 }
 
 @(test)
@@ -559,9 +560,9 @@ the_hood_stands_on_a_counter_turned_or_not_and_not_under_what_hangs_over_it :: p
 	testing.expect_value(t, can_place(&p, .Hood, 0.0, 4.0, 0), Place_Problem.Off_Counter) // not on the floor
 	// Under the shelves and under the first aid cabinet it cannot stand, nor can the incinerator with its chimney.
 	testing.expect_value(t, can_place(&p, .Hood, -6.0, 7.63, 0), Place_Problem.Blocked_By_Fixture)
-	testing.expect_value(t, can_place(&p, .Hood, -8.2, -7.63, 0), Place_Problem.Blocked_By_Fixture)
+	testing.expect_value(t, can_place(&p, .Hood, -8.2, -7.63, 0), Place_Problem.Blocked_By_Station) // the cabinet is a station that hangs
 	testing.expect_value(t, can_place(&p, .Incinerator, -6.0, 7.63, 0), Place_Problem.Blocked_By_Fixture)
-	testing.expect_value(t, can_place(&p, .Incinerator, -8.2, -7.63, 0), Place_Problem.Blocked_By_Fixture)
+	testing.expect_value(t, can_place(&p, .Incinerator, -8.2, -7.63, 0), Place_Problem.Blocked_By_Station)
 	testing.expect_value(t, can_place(&p, .Incinerator, -3.0, 7.63, 0), Place_Problem.Blocked_By_Fixture) // the east end of the shelves
 	// A station that stays under them may stand there, and so may the incinerator once it is past the end of the shelves.
 	testing.expect_value(t, can_place(&p, .Hot_Plate, -6.0, 7.63, 0), Place_Problem.None)
@@ -685,10 +686,10 @@ the_filler_and_the_oven_are_tall_stations_without_a_plate_that_stand_where_there
 	testing.expect_value(t, can_place(&p, .Oven, -11.63, -1.5, 0), Place_Problem.Off_Counter) // not turned it is wider than the counter is deep
 	// Under the shelves and the cabinet neither may stand, as the hood may not.
 	testing.expect_value(t, can_place(&p, .Filler, -6.0, 7.63, 0), Place_Problem.Blocked_By_Fixture)
-	testing.expect_value(t, can_place(&p, .Oven, -8.2, -7.63, 0), Place_Problem.Blocked_By_Fixture)
-	testing.expect_value(t, can_place(&p, .Filler, -8.2, -7.63, 0), Place_Problem.Blocked_By_Fixture)
-	// Not on the loadout rack or the paint station, which stay where they are.
-	testing.expect_value(t, can_place(&p, .Filler, 8.8, 7.63, 0), Place_Problem.Blocked_By_Fixture)
+	testing.expect_value(t, can_place(&p, .Oven, -8.2, -7.63, 0), Place_Problem.Blocked_By_Station)
+	testing.expect_value(t, can_place(&p, .Filler, -8.2, -7.63, 0), Place_Problem.Blocked_By_Station)
+	// Not on the loadout rack or the paint station, while they hang and stand where they are.
+	testing.expect_value(t, can_place(&p, .Filler, 8.8, 7.63, 0), Place_Problem.Blocked_By_Station)
 	testing.expect_value(t, can_place(&p, .Oven, -11.63, 2.0, 3), Place_Problem.Blocked_By_Station)
 	// Where the oven stands, with its spout and tray, nothing else may, and a hand's width past the tray it may.
 	d := default_placed()
@@ -737,7 +738,7 @@ the_sink_and_the_paint_station_stand_where_there_is_room_and_not_under_the_cabin
 	// The sink on the north counter, facing out, and on the south one under the shelves, which its faucet clears.
 	testing.expect_value(t, can_place(&p, .Sink, 1.3, -7.63, 1), Place_Problem.None)
 	testing.expect_value(t, can_place(&p, .Sink, -6.0, 7.63, 3), Place_Problem.None)
-	testing.expect_value(t, can_place(&p, .Sink, -8.2, -7.63, 1), Place_Problem.Blocked_By_Fixture) // under the cabinet
+	testing.expect_value(t, can_place(&p, .Sink, -8.2, -7.63, 1), Place_Problem.Blocked_By_Station) // under the cabinet
 	// The paint station on the south counter between the shelves and the filler, but not under the shelves.
 	testing.expect_value(t, can_place(&p, .Paint, 1.0, 7.55, 3), Place_Problem.None)
 	testing.expect_value(t, can_place(&p, .Paint, -6.0, 7.55, 3), Place_Problem.Blocked_By_Fixture)

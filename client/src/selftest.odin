@@ -88,6 +88,7 @@ selftest :: proc() -> int {
 	selftest_paint_screen(&failures)
 	selftest_book(&failures)
 	selftest_stock(&failures)
+	selftest_wall_things(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -965,4 +966,43 @@ selftest_stock :: proc(failures: ^int) {
 	_, in_gap := hotbar_slot_at(w, h, {first.x + first.z + 1, first.y + first.w * 0.5})
 	_, above := hotbar_slot_at(w, h, {first.x + first.z * 0.5, first.y - 2})
 	check(failures, each_slot && !in_gap && !above, "each slot of the bar is found by its middle, and the gap and the space over the bar are no slot")
+}
+
+// The loadout rack and the first aid cabinet as things that hang on a wall: each has a name and a color on the screen of the
+// stock, and on each of the three walls the box that is aimed at is inside the room, on the room's side of the wall, and
+// the placement that the wall gives is one that `can_place` accepts when nothing else hangs there.
+selftest_wall_things :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	named, inside, facing, accepted := true, true, true, true
+	for kind in ([2]lab.Station_Kind{.Rack, .Cabinet}) {
+		_, name := station_look(carry.station_item(kind))
+		named = named && len(name) > 0
+		for w in lab.Wall {
+			x, z, fits := lab.wall_fit(kind, w, 0)
+			pl := lab.Placement{kind, x, z, lab.wall_quarter(kind, w)}
+			low, high := lab.wall_aim_box(pl)
+			inside = inside && fits && low.x > -lab.ROOM_W * 0.5 && high.x < lab.ROOM_W * 0.5 && low.z > -lab.ROOM_D * 0.5 && high.z < lab.ROOM_D * 0.5
+			switch w {
+			case .North:
+				facing = facing && low.z >= -lab.ROOM_D * 0.5 && high.z - low.z > 0.1
+			case .South:
+				facing = facing && high.z <= lab.ROOM_D * 0.5 && high.z - low.z > 0.1
+			case .Bottle:
+				facing = facing && high.x <= lab.ROOM_W * 0.5 && high.x - low.x > 0.1
+			}
+			empty: lab.Placed
+			accepted = accepted && lab.can_place(&empty, kind, x, z, pl.quarter) == .None
+		}
+	}
+	check(failures, named, "the rack and the cabinet have a name on the screen of the stock")
+	check(failures, inside, "the rack and the cabinet on each wall are inside the room")
+	check(failures, facing, "and are on the room's side of the wall they hang on")
+	check(failures, accepted, "and every one of those places is one that can_place accepts")
 }

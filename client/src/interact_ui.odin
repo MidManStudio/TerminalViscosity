@@ -9,6 +9,7 @@ import rl "vendor:raylib"
 import "carry"
 import "chem"
 import "inventory"
+import "lab"
 import "core:fmt"
 import "core:strconv"
 
@@ -551,5 +552,11 @@ pickup_label :: proc(pk: ^carry.Pickup, props: ^carry.Props, wall: ^inventory.Co
 
 // What to do with the copy: where it goes.
 place_hint :: proc(bp: ^carry.Blueprint) -> string {
-	return bp.dispenser ? "aim at a mount of the wall and press place" : "aim at a counter and press place"
+	switch {
+	case bp.dispenser:
+		return "aim at a mount of the wall and press place"
+	case lab.station_on_wall(bp.kind):
+		return "aim at a wall and press place"
+	}
+	return "aim at a counter and press place"
 }

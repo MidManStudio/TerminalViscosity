@@ -81,6 +81,8 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 
 **Not in the owner's list, added at his request later:** the vial racks, the first aid cabinet, the scale and the shelves of bottles, built in `lab-1`.
 
+**Built.** The loadout rack and the first aid cabinet hang on a wall and can be picked up and hung again on the north, the south or the bottle wall, as the other stations can be on the counters (`wall_things.odin`). The owner chose those three walls. Not seen on a phone.
+
 **Open.** What each new station does, in detail, beyond what the chemistry below says. How the emergency gear is worn or placed, and what each piece protects from.
 
 ## Dispensers and the dispenser wall

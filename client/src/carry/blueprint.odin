@@ -26,7 +26,9 @@ Blueprint_Problem :: enum u8 {
 	Blocked_By_Vessel,
 	Too_Many, // as many stations stand as the lab can have
 	Off_Wall, // a dispenser, and the crosshair is on no mount of the bottle wall
-	Mount_Taken, // a dispenser, and the mount that the crosshair is on has one already
+	Mount_Taken, // a dispenser, and the mount that the crosshair is on has one already, or a wall thing that would cover a mount that has one
+	Not_On_Wall, // a wall thing, the loadout rack or the first aid cabinet, and the crosshair is on no wall that takes it
+	Mount_Covered, // a dispenser, and the mount that the crosshair is on has a wall thing over it
 }
 
 // Where the station came from, so that it can go back.
@@ -145,9 +147,15 @@ blueprint_take_from_bag :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.C
 	return blueprint_take_from(bp, props, bag, slot, .Bag)
 }
 
-// Turns the copy a quarter.
+// Whether the copy can be turned: a station that stands on a counter can. A dispenser and a wall thing hang one way, the
+// way the wall they are on faces.
+blueprint_can_turn :: proc(bp: ^Blueprint) -> bool {
+	return bp.active && !bp.dispenser && !lab.station_on_wall(bp.kind)
+}
+
+// Turns the copy a quarter, if it can be turned.
 blueprint_rotate :: proc(bp: ^Blueprint) {
-	if bp.active && !bp.dispenser { // a dispenser hangs one way
+	if blueprint_can_turn(bp) {
 		bp.quarter = (bp.quarter + 1) % 4
 	}
 }
@@ -171,8 +179,9 @@ vessel_in_way :: proc(props: ^Props, kind: lab.Station_Kind, x, z: f32, quarter:
 }
 
 // Whether a station of this kind, turned this far, can be put down at (x, z), and if not why: no room for another, not
-// on a counter, a fixture or a station in the way, or a vessel in the way.
-station_problem :: proc(props: ^Props, kind: lab.Station_Kind, x, z: f32, quarter: u8) -> Blueprint_Problem {
+// on a counter, or for a wall thing not on a wall, a fixture or a station in the way, or a vessel in the way. A wall thing
+// on the bottle wall may not be over a mount that has a dispenser, which only `wall` knows, and without it there is none.
+station_problem :: proc(props: ^Props, kind: lab.Station_Kind, x, z: f32, quarter: u8, wall: ^inventory.Container = nil) -> Blueprint_Problem {
 	if props.placed.count >= lab.MAX_PLACED {
 		return .Too_Many
 	}
@@ -180,12 +189,23 @@ station_problem :: proc(props: ^Props, kind: lab.Station_Kind, x, z: f32, quarte
 	case .None:
 	case .Off_Counter:
 		return .Off_Counter
+	case .Off_Wall:
+		return .Not_On_Wall
 	case .Blocked_By_Fixture:
 		return .Blocked_By_Fixture
 	case .Blocked_By_Station:
 		return .Blocked_By_Station
 	}
-	if vessel_in_way(props, kind, x, z, quarter) {
+	if lab.station_on_wall(kind) && wall != nil {
+		for i in 0 ..< min(lab.DISPENSER_COUNT, wall.size) {
+			if wall.slots[i].count > 0 && lab.wall_thing_over_mount({kind, x, z, quarter}, i) {
+				return .Mount_Taken
+			}
+		}
+	}
+	// A vessel is in the way of what stands on the counter and of the rack, whose balloons hang over it. The cabinet is
+	// higher than any vessel.
+	if (!lab.station_on_wall(kind) || lab.wall_blocks_floor(kind)) && vessel_in_way(props, kind, x, z, quarter) {
 		return .Blocked_By_Vessel
 	}
 	return .None
@@ -205,7 +225,11 @@ blueprint_aim_ray :: proc(bp: ^Blueprint, props: ^Props, eye, direction: Vec3, w
 		return
 	}
 	if bp.dispenser {
-		blueprint_aim_wall(bp, eye, direction, wall)
+		blueprint_aim_wall(bp, props, eye, direction, wall)
+		return
+	}
+	if lab.station_on_wall(bp.kind) {
+		blueprint_aim_wall_thing(bp, props, eye, direction, wall)
 		return
 	}
 	dir := direction
@@ -240,7 +264,7 @@ blueprint_aim_ray :: proc(bp: ^Blueprint, props: ^Props, eye, direction: Vec3, w
 // The same for a dispenser, which goes on a mount of the bottle wall. The crosshair is followed to the board, and the
 // mount it is over is the one that is meant. Too far to reach comes first, then no mount, then a mount that has a
 // dispenser already. Without the wall there is nothing to hang it on.
-blueprint_aim_wall :: proc(bp: ^Blueprint, eye, dir: Vec3, wall: ^inventory.Container) {
+blueprint_aim_wall :: proc(bp: ^Blueprint, props: ^Props, eye, dir: Vec3, wall: ^inventory.Container) {
 	bp.mount = -1
 	t := f32(-1)
 	if dir.x > 1e-4 {
@@ -260,8 +284,30 @@ blueprint_aim_wall :: proc(bp: ^Blueprint, eye, dir: Vec3, wall: ^inventory.Cont
 		bp.problem = .Off_Wall
 	case wall.slots[bp.mount].count > 0:
 		bp.problem = .Mount_Taken
+	case lab.mount_covered(&props.placed, bp.mount):
+		bp.problem = .Mount_Covered
 	case:
 		bp.problem = .None
+	}
+	bp.ok = bp.problem == .None
+}
+
+// The same for a wall thing, which goes on the north wall, the south wall or the bottle wall. The crosshair is followed to
+// the wall that it meets first, and the thing is put at the place along that wall that it is on, fitted to the wall, and
+// turned to face into the room, which is not for the player to choose. Too far to reach comes first, then the rest. On no
+// wall there is nothing to hang it on, and the copy is not drawn.
+blueprint_aim_wall_thing :: proc(bp: ^Blueprint, props: ^Props, eye, dir: Vec3, wall: ^inventory.Container) {
+	w, t, along, found := lab.wall_aimed(eye, dir)
+	if !found {
+		bp.x, bp.z = eye.x, eye.z
+		bp.problem, bp.ok = .Not_On_Wall, false
+		return
+	}
+	bp.quarter = lab.wall_quarter(bp.kind, w)
+	bp.x, bp.z, _ = lab.wall_fit(bp.kind, w, along)
+	bp.problem = station_problem(props, bp.kind, bp.x, bp.z, bp.quarter, wall)
+	if t > REACH {
+		bp.problem = .Out_Of_Reach
 	}
 	bp.ok = bp.problem == .None
 }
@@ -270,13 +316,13 @@ blueprint_aim_wall :: proc(bp: ^Blueprint, eye, dir: Vec3, wall: ^inventory.Cont
 // with nothing changed, if it cannot be put down there.
 blueprint_place :: proc(bp: ^Blueprint, props: ^Props, wall: ^inventory.Container = nil) -> bool {
 	if bp.active && bp.dispenser {
-		if !bp.ok || wall == nil || bp.mount < 0 || !inventory.put(wall, bp.mount, bp.item, 1) {
+		if !bp.ok || wall == nil || bp.mount < 0 || lab.mount_covered(&props.placed, bp.mount) || !inventory.put(wall, bp.mount, bp.item, 1) {
 			return false
 		}
 		bp^ = {}
 		return true
 	}
-	if !bp.active || bp.kind == .None || !bp.ok || station_problem(props, bp.kind, bp.x, bp.z, bp.quarter) != .None {
+	if !bp.active || bp.kind == .None || !bp.ok || station_problem(props, bp.kind, bp.x, bp.z, bp.quarter, wall) != .None {
 		return false
 	}
 	if !lab.placed_add(&props.placed, {bp.kind, bp.x, bp.z, bp.quarter}) {
@@ -298,7 +344,7 @@ blueprint_cancel :: proc(bp: ^Blueprint, props: ^Props, bag: ^inventory.Containe
 		bp^ = {}
 		return .Put_Back
 	}
-	if bp.origin == .Placed && station_problem(props, bp.from.kind, bp.from.x, bp.from.z, bp.from.quarter) == .None {
+	if bp.origin == .Placed && station_problem(props, bp.from.kind, bp.from.x, bp.from.z, bp.from.quarter, wall) == .None {
 		if lab.placed_add(&props.placed, bp.from) {
 			bp^ = {}
 			return .Put_Back
@@ -369,6 +415,10 @@ blueprint_words :: proc(problem: Blueprint_Problem) -> string {
 		return "it has to go on a mount of the wall"
 	case .Mount_Taken:
 		return "that mount has a dispenser already"
+	case .Not_On_Wall:
+		return "it has to hang on a wall"
+	case .Mount_Covered:
+		return "something hangs over that mount"
 	}
 	return ""
 }

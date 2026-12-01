@@ -173,7 +173,6 @@ add_apparatus :: proc(l: ^Layout) {
 // The same, with the stations that can be moved where `placed` has them.
 add_apparatus_with :: proc(l: ^Layout, placed: Placed) {
 	add_placed(l, placed)
-	add_loadout_rack(l)
 	add_equipment(l)
 }
 
@@ -516,6 +515,20 @@ mixer_vent_at :: proc(pl: Placement) -> Vec3 {
 
 SINK_START :: Placement{.Sink, -11.63, -4.2, 0}
 PAINT_START :: Placement{.Paint, -11.63, 2.0, 0}
+
+// Where the loadout rack hangs when the lab starts, on the south wall: the middle of its board, which is the middle of its
+// hooks, and the cabinet on the north wall at its old place. Their constants are places in the lab as it starts.
+RACK_START :: Placement{.Rack, 8.8, 7.9, 0}
+CABINET_START :: Placement{.Cabinet, -8.2, -7.93, 0}
+
+// Where the neck of the balloon on hook `i` is held, and where the light over it is, for the rack at `pl`.
+slot_clamp_at :: proc(pl: Placement, i: int) -> Vec3 {
+	return station_point(pl, slot_clamp(i))
+}
+
+slot_light_at :: proc(pl: Placement, i: int) -> Vec3 {
+	return station_point(pl, slot_light(i))
+}
 
 sink_nozzle_at :: proc(pl: Placement) -> Vec3 {
 	return station_point(pl, SINK_NOZZLE)

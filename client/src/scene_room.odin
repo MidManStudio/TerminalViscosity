@@ -1077,7 +1077,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	}
 	draw_bag_button(w, h, !room.blueprint.active)
 	if room.blueprint.active {
-		draw_book_nav(pickup_button(w, h), "rotate", true)
+		draw_book_nav(pickup_button(w, h), "rotate", carry.blueprint_can_turn(&room.blueprint))
 	} else {
 		draw_book_nav(pickup_button(w, h), "pick up", carry.pickup_ready(&room.pickup, &room.props))
 	}

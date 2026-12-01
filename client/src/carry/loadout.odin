@@ -90,11 +90,15 @@ loadout_aim :: proc(lo: ^Loadout, f: ^Filler, props: ^Props, v: View) {
 			lo.spot = .Tablet
 		}
 	}
-	for i in 0 ..< LOADOUT_SLOTS {
-		low, high := lab.slot_aim(i)
-		if t, hit := ray_box(v.eye, dir, low, high); hit && t < best_t {
-			best_t = t
-			lo.spot, lo.spot_slot = .Slot, i
+	if rack, found := lab.placed_find(&props.placed, .Rack); found {
+		// The rack is worked out as it is made, like the paint station, so the line of sight is turned back to there.
+		eye, back := lab.station_to_start(rack, v.eye), lab.station_dir_to_start(rack, dir)
+		for i in 0 ..< LOADOUT_SLOTS {
+			low, high := lab.slot_aim(i)
+			if t, hit := ray_box(eye, back, low, high); hit && t < best_t {
+				best_t = t
+				lo.spot, lo.spot_slot = .Slot, i
+			}
 		}
 	}
 	for i in 0 ..< props.placed.count {

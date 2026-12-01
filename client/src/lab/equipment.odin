@@ -76,11 +76,10 @@ shelf_bottle :: proc(i: int) -> Vec3 {
 	return {SHELF_X0 + step * f32(col), heights[row] + 0.015, SHELF_Z}
 }
 
-// Adds the boxes of the vial racks and the first aid cabinet. The scale is one of the stations that can be moved,
-// and is built with them.
+// Adds the boxes of the vial racks. The scale, the loadout rack and the first aid cabinet are stations that can be moved,
+// and are built with them.
 add_equipment :: proc(l: ^Layout) {
 	add_vial_racks(l)
-	add_first_aid(l)
 }
 
 add_vial_racks :: proc(l: ^Layout) {

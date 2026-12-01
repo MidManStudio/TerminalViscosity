@@ -370,13 +370,13 @@ a_station_that_is_nowhere_comes_back_at_its_place :: proc(t: ^testing.T) {
 	stock_init(&s)
 	placed := lab.default_placed()
 	only_plates(&placed) // a file from before the other stations could be moved
-	testing.expect_value(t, stock_restock(&s, &placed), 6)
+	testing.expect_value(t, stock_restock(&s, &placed), 8)
 	testing.expect_value(t, placed, lab.default_placed())
 	testing.expect_value(t, stock_restock(&s, &placed), 0) // nothing is missing now
 	testing.expect_value(t, placed, lab.default_placed())
 	// Nothing standing at all: every station of the lab as it starts is back, in the order it starts in.
 	empty: lab.Placed
-	testing.expect_value(t, stock_restock(&s, &empty), 9)
+	testing.expect_value(t, stock_restock(&s, &empty), 11)
 	testing.expect_value(t, empty, lab.default_placed())
 }
 
@@ -391,7 +391,7 @@ a_station_in_the_bag_or_the_bar_is_not_brought_back_as_well :: proc(t: ^testing.
 		box := container == 0 ? &s.bag : &s.hotbar
 		testing.expect_value(t, inventory.add(box, inc, 1), 1)
 		testing.expect_value(t, stock_restock(&s, &placed), 0)
-		testing.expect_value(t, placed.count, 8)
+		testing.expect_value(t, placed.count, 10)
 		testing.expect_value(t, inventory.count_of(box, inc), 1)
 	}
 }

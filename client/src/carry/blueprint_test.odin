@@ -184,8 +184,8 @@ the_copy_is_red_where_something_is_in_the_way_and_says_what :: proc(t: ^testing.
 	blueprint_aim(&bp, props, view_toward({-10.4, 1.6, -4.2}, {-11.63, 1.1, -4.2}))
 	testing.expect_value(t, bp.problem, Blueprint_Problem.Blocked_By_Station)
 	testing.expect(t, !bp.ok, "not ok at the sink")
-	blueprint_aim(&bp, props, eye_at_south_counter(8.8, 7.63)) // on the hooks of the loadout rack, which stays
-	testing.expect_value(t, bp.problem, Blueprint_Problem.Blocked_By_Fixture)
+	blueprint_aim(&bp, props, eye_at_south_counter(8.8, 7.63)) // on the hooks of the loadout rack, which hangs there
+	testing.expect_value(t, bp.problem, Blueprint_Problem.Blocked_By_Station)
 	blueprint_aim(&bp, props, eye_at_counter(-3.5, -7.63)) // on the hot plate
 	testing.expect_value(t, bp.problem, Blueprint_Problem.Blocked_By_Station)
 	blueprint_aim(&bp, props, eye_at_counter(-6.0, -7.63)) // on the fume hood
@@ -585,7 +585,7 @@ the_incinerator_is_picked_up_turned_and_put_down_on_the_south_counter :: proc(t:
 	bp: Blueprint
 	testing.expect(t, blueprint_pick_up(&bp, props, index), "picked up")
 	testing.expect_value(t, bp.kind, lab.Station_Kind.Incinerator)
-	testing.expect_value(t, props.placed.count, 8)
+	testing.expect_value(t, props.placed.count, 10)
 	_, standing := lab.placed_find(&props.placed, .Incinerator)
 	testing.expect(t, !standing, "it is off the counter while it is carried")
 	// Over the fill station it is red, and says why.
@@ -597,7 +597,7 @@ the_incinerator_is_picked_up_turned_and_put_down_on_the_south_counter :: proc(t:
 	blueprint_aim(&bp, props, eye_at_south_counter(7.3, 7.63))
 	testing.expect(t, bp.ok, "ok between the fill station and the rack")
 	testing.expect(t, blueprint_place(&bp, props), "put down")
-	testing.expect_value(t, props.placed.count, 9)
+	testing.expect_value(t, props.placed.count, 11)
 	pl, standing_now := lab.placed_find(&props.placed, .Incinerator)
 	testing.expect(t, standing_now, "it stands again")
 	testing.expect(t, near(pl.x, 7.3, 0.001) && near(pl.z, 7.65, 0.021) && pl.quarter == 1, "where it was put, turned a quarter")

@@ -77,6 +77,10 @@ blueprint_draw :: proc(bp: ^carry.Blueprint) {
 		blueprint_draw_dispenser(bp)
 		return
 	}
+	if bp.active && lab.station_on_wall(bp.kind) {
+		blueprint_draw_wall_thing(bp)
+		return
+	}
 	if !bp.active || bp.kind == .None {
 		return
 	}
@@ -126,8 +130,22 @@ blueprint_draw_dispenser :: proc(bp: ^carry.Blueprint) {
 		return
 	}
 	low, high := lab.dispenser_aim_box(bp.mount)
-	b := Blueprint_Box{low.x, low.y, low.z, high.x, high.y, high.z}
-	fill, _, edge := blueprint_colors(bp.ok)
+	blueprint_draw_hung({low.x, low.y, low.z, high.x, high.y, high.z}, bp.ok)
+}
+
+// The carried loadout rack or first aid cabinet, as a see-through box the size of the box it hangs in, on the wall that the
+// crosshair is on. On no wall it is not drawn, and the line under the crosshair says why.
+blueprint_draw_wall_thing :: proc(bp: ^carry.Blueprint) {
+	if bp.problem == .Not_On_Wall {
+		return
+	}
+	low, high := lab.wall_aim_box({bp.kind, bp.x, bp.z, bp.quarter})
+	blueprint_draw_hung({low.x, low.y, low.z, high.x, high.y, high.z}, bp.ok)
+}
+
+// A box that hangs on a wall, drawn see-through with bright edges, red when it cannot be put down.
+blueprint_draw_hung :: proc(b: Blueprint_Box, ok: bool) {
+	fill, _, edge := blueprint_colors(ok)
 	rlgl.DrawRenderBatchActive()
 	rlgl.DisableBackfaceCulling()
 	rlgl.DisableDepthMask()

@@ -281,10 +281,14 @@ loadout_view_draw :: proc(lv: ^Loadout_View, lo: ^carry.Loadout, eye: Vec3, show
 	if paint, found := lab.placed_find(placed, .Paint); found && lo.paint.used && lv.paint_on {
 		body_draw(&lv.paint, lab.paint_clamp_at(paint), eye, balloon_tint(&lo.paint.mix))
 	}
-	for i in 0 ..< carry.LOADOUT_SLOTS {
-		if lo.slots[i].used && lv.slots_on[i] {
-			lv.slots[i].view.art_turn = carry.facing_turn(lab.SLOT_VIEWED_FROM.x, lab.SLOT_VIEWED_FROM.z)
-			body_draw(&lv.slots[i], lab.slot_clamp(i), eye, balloon_tint(&lo.slots[i].mix))
+	if rack, found := lab.placed_find(placed, .Rack); found {
+		// The balloons on the hooks are seen from the side of the room that the rack faces.
+		seen_x, seen_z := lab.turn_xz(lab.SLOT_VIEWED_FROM.x, lab.SLOT_VIEWED_FROM.z, rack.quarter)
+		for i in 0 ..< carry.LOADOUT_SLOTS {
+			if lo.slots[i].used && lv.slots_on[i] {
+				lv.slots[i].view.art_turn = carry.facing_turn(seen_x, seen_z)
+				body_draw(&lv.slots[i], lab.slot_clamp_at(rack, i), eye, balloon_tint(&lo.slots[i].mix))
+			}
 		}
 	}
 }
@@ -350,13 +354,15 @@ stations_draw :: proc(f: ^carry.Filler, lo: ^carry.Loadout, placed: ^lab.Placed)
 		draw_flat_box(lab.gauge_light_at(f.at, i), lab.station_size(f.at, {0.07, 0.03, 0.012}), gauge_rgb(c))
 	}
 	// A light over each hook of the loadout rack: the color of what hangs on it.
-	for i in 0 ..< carry.LOADOUT_SLOTS {
-		color := gauge_rgb(.Off)
-		if lo.slots[i].used {
-			c := chemistry.mix_color(&lo.slots[i].mix)
-			color = {u8(c.r * 255), u8(c.g * 255), u8(c.b * 255), 255}
+	if rack, found := lab.placed_find(placed, .Rack); found {
+		for i in 0 ..< carry.LOADOUT_SLOTS {
+			color := gauge_rgb(.Off)
+			if lo.slots[i].used {
+				c := chemistry.mix_color(&lo.slots[i].mix)
+				color = {u8(c.r * 255), u8(c.g * 255), u8(c.b * 255), 255}
+			}
+			draw_flat_box(lab.slot_light_at(rack, i), lab.station_size(rack, {0.12, 0.04, 0.012}), color)
 		}
-		draw_flat_box(lab.slot_light(i), {0.12, 0.04, 0.012}, color)
 	}
 	rlgl.End()
 	rlgl.DrawRenderBatchActive()

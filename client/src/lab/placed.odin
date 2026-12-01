@@ -15,7 +15,7 @@ import "core:strings"
 // everything that depends on it, the heat of the plate, the cold of the bath, the weighing of the scale and the
 // height of its plate, reads where it stands and not a place that is fixed. Units are metres.
 
-MAX_PLACED :: 12 // the most stations that stand in the lab at once
+MAX_PLACED :: 16 // the most stations that stand in the lab at once
 PLACE_GRID :: f32(0.05) // a station is put on a grid of this size
 PLACE_EPS :: f32(1e-4) // how much two edges may differ and still touch
 
@@ -30,6 +30,8 @@ Station_Kind :: enum u8 {
 	Oven,
 	Sink,
 	Paint,
+	Rack,
+	Cabinet,
 }
 
 // One station standing: what it is, where the middle of it is, and how many quarter turns it has been turned from
@@ -46,18 +48,20 @@ Placed :: struct {
 	count: int,
 }
 
-// Why a station cannot be put down where it is: it is not wholly on a counter, it is in the way of a fixture of the
-// lab, or it is in the way of another station.
+// Why a station cannot be put down where it is: it is not wholly on a counter, or for a wall thing not wholly on a
+// wall, it is in the way of a fixture of the lab, or it is in the way of another station.
 Place_Problem :: enum u8 {
 	None,
 	Off_Counter,
+	Off_Wall,
 	Blocked_By_Fixture,
 	Blocked_By_Station,
 }
 
 // The stations as the lab starts: the hot plate, the ice bath and the scale on the north counter, and the incinerator
 // on the south counter, the fume hood on the north counter, the balloon filler on the south counter and the reaction
-// oven on the north counter, and the sink and the paint station on the west counter, where they have always been. The scale stands at z -7.625 so that its plate is the old `SCALE_PLATE`.
+// oven on the north counter, and the sink and the paint station on the west counter, where they have always been, and the
+// loadout rack on the south wall and the first aid cabinet on the north wall. The scale stands at z -7.625 so that its plate is the old `SCALE_PLATE`.
 default_placed :: proc() -> Placed {
 	p: Placed
 	p.items[0] = {.Hot_Plate, -3.5, -7.63, 0}
@@ -69,7 +73,9 @@ default_placed :: proc() -> Placed {
 	p.items[6] = OVEN_START
 	p.items[7] = SINK_START
 	p.items[8] = PAINT_START
-	p.count = 9
+	p.items[9] = RACK_START
+	p.items[10] = CABINET_START
+	p.count = 11
 	return p
 }
 
@@ -114,7 +120,7 @@ station_plate :: proc(kind: Station_Kind) -> Rect {
 		return {-0.8, -0.35, 0.8, 0.35} // the floor inside it
 	case .Sink:
 		return {-0.25, -0.5, 0.25, 0.5} // the basin
-	case .Incinerator, .Filler, .Oven, .Paint, .None: // no vessel stands on these
+	case .Incinerator, .Filler, .Oven, .Paint, .Rack, .Cabinet, .None: // no vessel stands on these
 	}
 	return {}
 }
@@ -141,6 +147,10 @@ station_body :: proc(kind: Station_Kind) -> Rect {
 		return {-0.29, -0.54, 0.29, 0.74} // the basin with its rim, and the soap past the far end of it
 	case .Paint:
 		return {-0.33, -0.86, 0.18, 1.09} // the tablet, the frame, the palette and the cup of brushes
+	case .Rack:
+		return {-0.75, -0.62, 0.75, 0.08} // the board and the arms with the hooks, as far from the wall as the hooks reach
+	case .Cabinet:
+		return {-0.30, -0.06, 0.30, 0.11} // the cabinet, with the room that its doors open into
 	case .None:
 	}
 	return {}
@@ -167,6 +177,7 @@ station_height :: proc(kind: Station_Kind) -> f32 {
 		return 0.5
 	case .Paint:
 		return 0.7
+	case .Rack, .Cabinet: // a wall thing is aimed at in the box that `wall_local_box` gives
 	case .None:
 	}
 	return 0
@@ -189,6 +200,9 @@ station_top :: proc(kind: Station_Kind) -> f32 {
 		return 1.6
 	case .Paint:
 		return 1.8
+	case .Rack, .Cabinet:
+		_, high := wall_local_box(kind)
+		return high.y
 	case .Hot_Plate, .Ice_Bath, .Scale:
 		return COUNTER_HEIGHT + station_height(kind)
 	case .None:
@@ -244,6 +258,10 @@ station_origin :: proc(kind: Station_Kind) -> (x, z: f32) {
 		return SINK_START.x, SINK_START.z
 	case .Paint:
 		return PAINT_START.x, PAINT_START.z
+	case .Rack:
+		return RACK_START.x, RACK_START.z
+	case .Cabinet:
+		return CABINET_START.x, CABINET_START.z
 	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .None:
 	}
 	return 0, 0
@@ -303,8 +321,12 @@ on_station :: proc(p: ^Placed, kind: Station_Kind, x, z: f32) -> bool {
 	return false
 }
 
-// The box that the crosshair is tested against for a station: its body, and as high as the station is.
+// The box that the crosshair is tested against for a station: its body, and as high as the station is. For a wall thing it
+// is the box it hangs in, which `wall_aim_box` gives.
 station_aim_box :: proc(pl: Placement) -> (low, high: Vec3) {
+	if station_on_wall(pl.kind) {
+		return wall_aim_box(pl)
+	}
 	b := world_body(pl)
 	return {b.min_x, COUNTER_HEIGHT, b.min_z}, {b.max_x, COUNTER_HEIGHT + station_height(pl.kind), b.max_z}
 }
@@ -320,18 +342,16 @@ place_zones :: proc() -> [PLACE_ZONES]Rect {
 	return {a[COUNTER_NORTH], a[COUNTER_SOUTH], a[COUNTER_WEST], a[COUNTER_ISLAND]}
 }
 
-KEEPOUT_COUNT :: 1 + VIAL_RACK_COUNT
+KEEPOUT_COUNT :: VIAL_RACK_COUNT
 
-// The floor that the fixtures of the lab take up on the counters, with a hand's width to spare: the loadout rack and the vial
-// racks. What is on a wall and over the heads of the stations,
-// the first aid cabinet and the shelves, takes up no counter and is not here. A station may not be put inside any of
-// these.
+// The floor that the fixtures of the lab take up on the counters, with a hand's width to spare: the vial racks. What is on
+// a wall, the loadout rack and the first aid cabinet, can be moved and is a station in `Placed`, and the shelves are over
+// the heads of the stations: neither is here. A station may not be put inside any of these.
 fixture_keepouts :: proc() -> [KEEPOUT_COUNT]Rect {
 	k: [KEEPOUT_COUNT]Rect
-	k[0] = {SLOT_FIRST_X - 0.35, 7.28, SLOT_FIRST_X + SLOT_SPACING * f32(LOADOUT_SLOTS - 1) + 0.35, 7.98}
 	racks := VIAL_RACKS
 	for r, i in racks {
-		k[1 + i] = {r.x - 0.25, r.z - 0.15, r.x + 0.25, r.z + 0.15}
+		k[i] = {r.x - 0.25, r.z - 0.15, r.x + 0.25, r.z + 0.15}
 	}
 	return k
 }
@@ -353,15 +373,13 @@ Overhead :: struct {
 	bottom: f32,
 }
 
-OVERHEAD_COUNT :: 2
+OVERHEAD_COUNT :: 1
 
-// What hangs over the counters: the first aid cabinet on the north wall, and the shelves along the south wall with the
-// bottles on them. The brackets of the shelves are the lowest part of them.
+// What hangs over the counters and does not move: the shelves along the south wall with the bottles on them. The brackets
+// of the shelves are the lowest part of them. The first aid cabinet hangs over the counter too, and where it hangs is a
+// station in `Placed`, which `can_place` reads.
 overhead_keepouts :: proc() -> [OVERHEAD_COUNT]Overhead {
-	return {
-		{{FIRST_AID_AIM_LOW.x, FIRST_AID_AIM_LOW.z, FIRST_AID_AIM_HIGH.x, FIRST_AID_AIM_HIGH.z}, FIRST_AID_AIM_LOW.y},
-		{{SHELF_X0 - 0.25, SHELF_Z - SHELF_DEPTH * 0.5, SHELF_X1 + 0.25, SHELF_Z + SHELF_DEPTH * 0.5 + 0.1}, SHELF_HEIGHTS[0] - 0.2},
-	}
+	return {{shelves_area(), SHELF_HEIGHTS[0] - 0.2}}
 }
 
 // Whether a station of `kind`, turned `quarter` quarters, with its middle at (x, z), may be put down: wholly on one
@@ -370,6 +388,9 @@ overhead_keepouts :: proc() -> [OVERHEAD_COUNT]Overhead {
 can_place :: proc(p: ^Placed, kind: Station_Kind, x, z: f32, quarter: u8) -> Place_Problem {
 	if kind == .None {
 		return .Off_Counter
+	}
+	if station_on_wall(kind) {
+		return wall_place_problem(p, kind, x, z, quarter)
 	}
 	body := shift_rect(turn_rect(station_body(kind), quarter), x, z)
 	on_counter := false
@@ -394,7 +415,13 @@ can_place :: proc(p: ^Placed, kind: Station_Kind, x, z: f32, quarter: u8) -> Pla
 		}
 	}
 	for i in 0 ..< p.count {
-		if rects_intersect(world_body(p.items[i]), body) {
+		other := p.items[i]
+		if !rects_intersect(world_body(other), body) {
+			continue
+		}
+		// What is in the way of this station is another that stands on the counter (the lowest part of one that does is 0, so
+		// that `top` is always above it), the rack, whose floor it takes, or a wall thing that this station reaches up to.
+		if wall_blocks_floor(other.kind) || top > wall_bottom(other.kind) {
 			return .Blocked_By_Station
 		}
 	}
@@ -542,6 +569,10 @@ add_placed :: proc(l: ^Layout, p: Placed) {
 			add_sink(l)
 		case .Paint:
 			add_paint_station(l)
+		case .Rack:
+			add_loadout_rack(l)
+		case .Cabinet:
+			add_first_aid(l)
 		case .None:
 		}
 		l.xform = {}
