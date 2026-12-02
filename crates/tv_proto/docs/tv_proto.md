@@ -16,12 +16,12 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 - Version stays at `0.0.1` while in development, per the Rust guidelines.
 
 ### `lib.rs`
-**What it does:** Declares the modules and the protocol constants: `PROTOCOL_VERSION` (4), `MAX_PAYLOAD_BYTES` (1200), `MAX_BALLOONS_PER_SNAPSHOT` (40), `MAX_PLAYERS` (8), `MAX_CHAMBERS` (4), and `MAX_HEALTH` (100), the hit points a player starts with.
+**What it does:** Declares the modules and the protocol constants: `PROTOCOL_VERSION` (5), `MAX_PAYLOAD_BYTES` (1200), `MAX_BALLOONS_PER_SNAPSHOT` (40), `MAX_PLAYERS` (8), `MAX_CHAMBERS` (4), and `MAX_HEALTH` (100), the hit points a player starts with. It also re-exports `BurstClass`, `BURST_STATES` (3), `BURST_KINDS` (15) and `BURST_KIND_FIRST`.
 
 **Decisions:**
 - 1200 bytes is the datagram budget. It stays under the usual path MTU after IP and UDP or QUIC headers, so a snapshot never fragments.
 - 40 balloons and 8 players follow from the budget: 7 header bytes plus 8 times 16 plus 40 times 24 is 1095 bytes, which leaves 105 bytes spare. Version 1 had no players and held 48 balloons.
-- The protocol version is 3. Version 2 added players to the snapshot, the input command, and the slot in a throw. Version 3 added the buttons byte to the input command, which a version 2 peer cannot read. Version 4 gave the byte of a player that version 2 reserved a meaning, hit points. The layout and the size of a snapshot did not change, but a version 3 peer would read the zero it sends as a player who is knocked out.
+- The protocol version is 5. Version 2 added players to the snapshot, the input command, and the slot in a throw. Version 3 added the buttons byte to the input command, which a version 2 peer cannot read. Version 4 gave the byte of a player that version 2 reserved a meaning, hit points. The layout and the size of a snapshot did not change, but a version 3 peer would read the zero it sends as a player who is knocked out. Version 5 added the state and the kind of what a balloon becomes to a throw and to the burst event, which a version 4 peer cannot read.
 - `MAX_CHAMBERS = 4` is a proposal. The design notes mention two-chamber and three-cell balloons, and four leaves room above that. Change it in this one place.
 
 ### `codec.rs`
@@ -32,7 +32,7 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 - `Reader::finish` rejects trailing bytes so two different byte strings can never decode to the same message.
 
 ### `wire.rs`
-**What it does:** `Command`, `Event`, `Snapshot`, `Recipe`, `Chamber`, `BalloonState`, `PlayerState`, and their encode and decode functions, and the heading helpers `yaw_to_q` and `q_to_yaw`. A snapshot holds the players, 16 bytes each, the last of which is the player's hit points, then the balloons. A command is a throw, which names the loadout slot the balloon comes from, or an input, which is the stick, the heading, and the buttons held. `BUTTON_JUMP` is the first bit of the buttons.
+**What it does:** `Command`, `Event`, `Snapshot`, `Recipe`, `Chamber`, `BalloonState`, `PlayerState`, and their encode and decode functions, and the heading helpers `yaw_to_q` and `q_to_yaw`. A snapshot holds the players, 16 bytes each, the last of which is the player's hit points, then the balloons. A command is a throw, which names the loadout slot the balloon comes from, or an input, which is the stick, the heading, and the buttons held. `BUTTON_JUMP` is the first bit of the buttons. A throw also carries what the balloon becomes when it lands, and the burst event says it again: a `BurstClass`, which is a state (splash, explode or gas) and a kind of that state, two bytes after the slot of a throw and after the volatility of a burst. `BurstClass::is_valid` says whether a state and a kind go together, and both the decoder and the world refuse a pair that does not.
 
 **Decisions:**
 - A throw carries its whole recipe until an inventory design exists. Once the server owns crafted balloons, the command can shrink to a slot number.
@@ -47,6 +47,7 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 - Hit points are one byte in the player state, from `MAX_HEALTH` down to 0, and 0 means knocked out. The simulation owns them and the client only shows them. How long a knocked-out player has still to wait is not sent: the client shows a knocked-out player until their hit points come back, which is the whole of what it needs.
 
 **Tests:** `tests/wire_tests.rs`.
+- What a balloon becomes is worked out by the thrower's client from its whole mixture, which has up to eight ingredients and a temperature, where a recipe holds four chambers. The simulation has no table of the compounds, so it trusts what the thrower says and carries it to the burst. A server that does not trust its clients needs that table and the same rules, and neither is built. The wire still checks that the kind belongs to the state: five splash kinds, four exploder kinds and six gas kinds, `BURST_KIND_FIRST`, so a byte that is none of them is a refused message and not a panic.
 
 ### `art.rs`
 **What it does:** `ArtCanvas`, a 256 by 256 canvas with a 16-colour palette, and its codec.
@@ -61,7 +62,7 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 **Tests:** `tests/art_tests.rs`.
 
 ### `wire_tests.rs`
-**What it does:** Round trips for every message, including input with both signs, with no button, and with every bit of the buttons, and the heading helpers (wrapping, negative turns, and a round trip of the wire value), the 1200-byte snapshot budget with 8 players and 40 balloons, rejection of every truncated prefix of a throw, an input, and a snapshot, bad tags, bad player and balloon counts, trailing bytes, and 20,000 pseudo-random inputs that must never panic.
+**What it does:** Round trips for every message, including input with both signs, with no button, and with every bit of the buttons, and the heading helpers (wrapping, negative turns, and a round trip of the wire value), the 1200-byte snapshot budget with 8 players and 40 balloons, rejection of every truncated prefix of a throw, an input, and a snapshot, bad tags, bad player and balloon counts, trailing bytes, and 20,000 pseudo-random inputs that must never panic. A throw and a burst carry what the balloon becomes and it comes back, in the bytes it should be in. Every pair of state and kind, 65,536 of them, is valid only if the kind is one of the state's (5, 4 and 6 kinds), and a throw or a burst with a pair that does not go together is refused by the decoder.
 
 The hit points of every player in a snapshot round trip, along with the rest of the player state.
 
@@ -81,6 +82,9 @@ The hit points of every player in a snapshot round trip, along with the rest of 
 - The test that fed a short snapshot header to the decoder had to change when the header grew by a byte: the old bytes now read as a player count of 200, so it checks the player limit and the balloon limit separately.
 
 - Version 4 was written to give the arena hit points. A new field of its own was the first idea, and the byte that version 2 reserved turned out to be enough, so the snapshot is still 1095 bytes full. The reserved byte was renamed `hp` in the same step, so no code could go on treating it as spare.
+- Version 5 was written for the balloon states. The first idea was to send the whole mixture, and a recipe holds only four chambers while a mixture in the lab holds eight ingredients and a heat, so the client works out the state and the kind and sends those two bytes. The old test of a throw with five chambers, `bad_tags_and_counts_are_rejected`, built its bytes by hand and stopped being a throw with five chambers when the two bytes went in after the slot, and was changed to put them in.
+- A test helper in `wire_tests.rs`, `player`, multiplied the index of a player by 8191 in 16 bits and overflowed for the 99th player, which a debug build panics on. `oversized_snapshot_is_refused` failed because of it on the unchanged HEAD, before anything of version 5. It wraps now, as a release build always did, and the test is not changed otherwise.
+- Checked with 25 deliberate changes to the burst class in `wire.rs`, `world.rs` and `lib.rs` of `tv_ffi`, one at a time, running every test of the workspace each time: all were caught. A first run of 27 left two alive, because the conditions they changed were redundant: the kind being under 15 when it is in the range of its state, and hashing the state when the kind says it. Both conditions were taken out and the run was done again from the start.
 
 ### `art.rs`
 - None recorded yet.

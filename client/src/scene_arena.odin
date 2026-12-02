@@ -8,6 +8,7 @@ package main
 import "arena"
 import "carry"
 import "chem"
+import "chemistry"
 import "core:fmt"
 import "core:math"
 import "effects"
@@ -25,6 +26,18 @@ THROW_BUTTON :: 1
 SLOT_BUTTON :: 2 // slot 0; the next slots follow it
 JUMP_BUTTON :: SLOT_BUTTON + carry.LOADOUT_SLOTS
 ARENA_SPLASH_SCALE :: f32(4) // bursts are drawn this many times the lab's size, or they are specks across the sand
+ARENA_BLAST_SHOWN_VOLATILITY :: f32(0.8) // an explosion is drawn as a blast of this volatility: the world does not work one out yet
+ARENA_CLOUD_SECONDS :: f32(4) // how long a cloud of gas is drawn for, which is only how it looks: it does nothing to a player
+ARENA_CLOUD_RADIUS :: f32(1.2) // how wide it is drawn
+ARENA_MAX_CLOUDS :: 6 // clouds at once, and past that the oldest goes
+
+// A cloud of gas that a balloon left, drawn for a few seconds as mist that keeps coming from where it burst.
+Gas_Cloud :: struct {
+	at:    Vec3,
+	color: [3]f32,
+	age:   f32,
+	kind:  chemistry.Burst_Kind,
+}
 
 // The coliseum, walked in first person, with balloons to throw. It is a thin client: the
 // simulation (here the Rust world, in time a server) places the player and flies the
@@ -46,6 +59,8 @@ Arena :: struct {
 	fx:          effects.Effects,
 	fx_view:     Effects_View,
 	blast_flash: f32,
+	clouds:      [ARENA_MAX_CLOUDS]Gas_Cloud,
+	cloud_count: int,
 	hurt_flash:  f32, // red over the screen for a moment when the local player is hit
 	hit_marker:  f32, // a red cross round the crosshair for a moment when somebody else is hit
 	last_hp:     [arena.MAX_PLAYERS]u8, // each player's hit points a frame ago
@@ -114,18 +129,53 @@ arena_unload :: proc(game: ^Game, state: rawptr) {
 	free(a)
 }
 
-// What a balloon bursting looks like. The simulation says how violent it was: a plain
-// balloon makes a splash, and a worse one a bigger splash, up to a blast.
+// What a balloon bursting looks like, by what it became: a splash is drops, an explosion a blast, and a gas a cloud that
+// stays for a few seconds. Which it became is what the thrower said, worked out from the mixture in the balloon. How
+// bad each one is for a player is not decided: the world does the same to a player for all of them for now.
 arena_burst :: proc(a: ^Arena, b: arena.Burst) {
 	color := chem.compound_color(b.compound)
 	at := b.pos + {0, 0.03, 0}
 	a.bursts += 1
-	if b.volatility >= 0.6 {
-		effects.blast(&a.fx, at, chem.blast_power(b.volatility), 1, color, color, 0)
+	switch b.burst.state {
+	case .Splash:
+		effects.pop_scaled(&a.fx, at, color, 1, 0, ARENA_SPLASH_SCALE * (1 + b.volatility))
+	case .Explode:
+		effects.blast(&a.fx, at, chem.blast_power(ARENA_BLAST_SHOWN_VOLATILITY), 1, color, color, 0)
 		a.blast_flash = 0.4
-		return
+	case .Gas:
+		puff := b.burst.kind == .Gas_Smoke ? [3]f32{0.72, 0.72, 0.74} : color
+		at_cloud := 0
+		if a.cloud_count < ARENA_MAX_CLOUDS {
+			at_cloud = a.cloud_count
+			a.cloud_count += 1
+		} else {
+			for i in 1 ..< ARENA_MAX_CLOUDS {
+				if a.clouds[i].age > a.clouds[at_cloud].age {
+					at_cloud = i
+				}
+			}
+		}
+		a.clouds[at_cloud] = {at, puff, 0, b.burst.kind}
+		effects.vent(&a.fx, at, puff)
 	}
-	effects.pop_scaled(&a.fx, at, color, 1, 0, ARENA_SPLASH_SCALE * (1 + b.volatility))
+}
+
+// Keeps each cloud of gas coming for its few seconds, and takes it away when they are up.
+arena_clouds_update :: proc(a: ^Arena, dt: f32) {
+	for i := 0; i < a.cloud_count; {
+		c := &a.clouds[i]
+		c.age += dt
+		if c.age >= ARENA_CLOUD_SECONDS {
+			a.cloud_count -= 1
+			a.clouds[i] = a.clouds[a.cloud_count]
+			continue
+		}
+		for _ in 0 ..< 2 {
+			spot := c.at + Vec3{effects.range(&a.fx, -1, 1) * ARENA_CLOUD_RADIUS, effects.range(&a.fx, 0, 0.4), effects.range(&a.fx, -1, 1) * ARENA_CLOUD_RADIUS}
+			effects.steam(&a.fx, spot, c.color)
+		}
+		i += 1
+	}
 }
 
 // Chooses a slot, and says so when there is nothing in it.
@@ -209,7 +259,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	}
 	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down, dt); fire && !down {
 		s := a.slots[a.thrower.selected]
-		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
+		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
 		if !thrown {
 			arena_toast(a, "the throw was refused")
 		}
@@ -229,6 +279,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	arena_view_update(&a.view, &a.slots, a.thrower.selected, game.art, view_basis(eye, a.look), dt)
 	character_pool_update(&a.pool, view, arena.LOCAL_PLAYER, dt)
 
+	arena_clouds_update(a, dt)
 	effects.step(&a.fx, dt)
 	a.blast_flash *= 1 - min(dt * 4, 1)
 	a.hurt_flash *= 1 - min(dt * 3, 1)
@@ -358,8 +409,8 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	draw_arena_jump_button(w, h, !grounded || down)
 	if arena.slot_usable(&a.slots, a.thrower.selected) {
 		s := a.slots[a.thrower.selected]
-		line_buf: [64]u8
-		text := text_in(line_buf[:], "slot %d: %v, %d ml%v", a.thrower.selected + 1, chem.compound_name(s.compound), s.ml, s.practice ? " (practice)" : "")
+		line_buf: [96]u8
+		text := text_in(line_buf[:], "slot %d: %v, %d ml, %s (%s)%v", a.thrower.selected + 1, chem.compound_name(s.compound), s.ml, chemistry.balloon_state_name(s.burst.state), chemistry.burst_kind_name(s.burst.kind), s.practice ? " (practice)" : "")
 		g := throw_button(w, h)
 		draw_text_centered(text, i32(w * 0.5), i32(g.y) - i32(size) * 3, size, {20, 28, 40, 255})
 	}

@@ -27,6 +27,7 @@ fn simple_recipe() -> Recipe {
 fn throw(slot: u8, dir: [i16; 3], power: u8) -> Command {
     Command::Throw {
         slot,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: simple_recipe(),
         dir,
         power,
@@ -428,6 +429,7 @@ fn bad_commands_are_counted_and_ignored() {
     let mut w = World::new(0, NullChem);
     let empty = Command::Throw {
         slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: Recipe { chambers: vec![] },
         dir: [0, 1, 0],
         power: 10,
@@ -809,6 +811,7 @@ fn a_balloon_over_a_head_goes_on() {
 fn big_lob() -> Command {
     Command::Throw {
         slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: Recipe {
             chambers: vec![Chamber {
                 compound: 1,
@@ -860,6 +863,7 @@ fn volatility_adds_to_the_damage_of_a_direct_hit() {
         }
         let balloon = Command::Throw {
             slot: 0,
+            burst: tv_proto::BurstClass::PLAIN,
             recipe: Recipe {
                 chambers: vec![
                     Chamber {
@@ -998,6 +1002,7 @@ fn a_player_knocked_out_in_the_air_comes_down() {
     }
     let killer = Command::Throw {
         slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: Recipe {
             chambers: vec![
                 Chamber {
@@ -1124,5 +1129,89 @@ fn a_player_in_the_air_takes_less_of_a_splash_from_the_floor() {
     assert!(
         (8..=14).contains(&taken),
         "took {taken}, not the 15 of standing there"
+    );
+}
+
+fn throw_as(burst: tv_proto::BurstClass, dir: [i16; 3], power: u8) -> Command {
+    Command::Throw {
+        slot: 0,
+        burst,
+        recipe: simple_recipe(),
+        dir,
+        power,
+    }
+}
+
+#[test]
+fn a_balloon_bursts_as_what_its_thrower_said_it_was() {
+    use tv_proto::BurstClass;
+    let gas = BurstClass { state: 2, kind: 10 };
+    let blast = BurstClass { state: 1, kind: 6 };
+    let mut w = World::new(0, NullChem);
+    // Two players, one balloon each, straight up, so that each comes down on the one who threw it.
+    w.step(&[
+        (0, throw_as(gas, [0, 1000, 0], 100)),
+        (1, throw_as(blast, [0, 1000, 0], 100)),
+    ]);
+    let ids: Vec<(u16, u8)> = w
+        .snapshot()
+        .balloons
+        .iter()
+        .map(|b| (b.id, b.owner))
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let mut events = Vec::new();
+    for _ in 0..(TICK_HZ * 6) {
+        w.step(&[]);
+        events.extend(w.drain_events());
+    }
+    assert_eq!(events.len(), 2, "both burst");
+    for e in events {
+        let Event::Detonate { balloon, burst, .. } = e;
+        let owner = ids.iter().find(|(id, _)| *id == balloon).unwrap().1;
+        let want = if owner == 0 { gas } else { blast };
+        assert_eq!(burst, want, "balloon {balloon} of player {owner}");
+    }
+}
+
+#[test]
+fn a_throw_that_says_a_state_and_kind_that_do_not_go_together_is_refused() {
+    use tv_proto::BurstClass;
+    let mut w = World::new(0, NullChem);
+    for bad in [
+        BurstClass { state: 3, kind: 0 },
+        BurstClass { state: 0, kind: 5 },
+        BurstClass { state: 2, kind: 15 },
+    ] {
+        w.step(&[(0, throw_as(bad, [0, 1000, 0], 100))]);
+    }
+    assert_eq!(w.balloon_count(), 0);
+    assert_eq!(w.rejected(), 3);
+    w.step(&[(
+        0,
+        throw_as(BurstClass { state: 2, kind: 14 }, [0, 1000, 0], 100),
+    )]);
+    assert_eq!(w.balloon_count(), 1);
+}
+
+#[test]
+fn the_state_hash_sees_what_a_balloon_will_become() {
+    use tv_proto::BurstClass;
+    let hash_with = |burst: BurstClass| {
+        let mut w = World::new(0, NullChem);
+        w.step(&[(0, throw_as(burst, [0, 1000, 0], 100))]);
+        w.state_hash()
+    };
+    let splash = hash_with(BurstClass { state: 0, kind: 0 });
+    assert_eq!(splash, hash_with(BurstClass { state: 0, kind: 0 }));
+    assert_ne!(
+        splash,
+        hash_with(BurstClass { state: 0, kind: 1 }),
+        "the kind"
+    );
+    assert_ne!(
+        splash,
+        hash_with(BurstClass { state: 1, kind: 5 }),
+        "another state, and so another kind"
     );
 }

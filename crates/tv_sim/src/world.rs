@@ -9,7 +9,9 @@
 use crate::balloon::{dominant_compound, impact_outcome, total_volume_ml, validate_recipe};
 use crate::chem::ChemBackend;
 use crate::rng::SplitMix64;
-use tv_proto::wire::{q_to_yaw, BalloonState, Command, Event, PlayerId, PlayerState, Snapshot};
+use tv_proto::wire::{
+    q_to_yaw, BalloonState, BurstClass, Command, Event, PlayerId, PlayerState, Snapshot,
+};
 use tv_proto::{
     BalloonId, Recipe, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH, MAX_PLAYERS,
 };
@@ -72,6 +74,8 @@ struct Balloon {
     id: BalloonId,
     owner: PlayerId,
     slot: u8,
+    /// What it becomes when it lands, as its thrower said. Carried to the burst and not read.
+    burst: BurstClass,
     recipe: Recipe,
     pos: [f32; 3],
     vel: [f32; 3],
@@ -187,10 +191,11 @@ impl<C: ChemBackend> World<C> {
             match cmd {
                 Command::Throw {
                     slot,
+                    burst,
                     recipe,
                     dir,
                     power,
-                } => self.throw(*player, *slot, recipe, *dir, *power),
+                } => self.throw(*player, *slot, *burst, recipe, *dir, *power),
                 Command::Input {
                     forward,
                     strafe,
@@ -294,12 +299,21 @@ impl<C: ChemBackend> World<C> {
         }
     }
 
-    fn throw(&mut self, owner: PlayerId, slot: u8, recipe: &Recipe, dir: [i16; 3], power: u8) {
+    fn throw(
+        &mut self,
+        owner: PlayerId,
+        slot: u8,
+        burst: BurstClass,
+        recipe: &Recipe,
+        dir: [i16; 3],
+        power: u8,
+    ) {
         let len = {
             let [x, y, z] = dir.map(|d| d as f32);
             (x * x + y * y + z * z).sqrt()
         };
         if validate_recipe(recipe).is_err()
+            || !burst.is_valid()
             || len == 0.0
             || self.balloons.len() >= MAX_BALLOONS_PER_SNAPSHOT
         {
@@ -322,6 +336,7 @@ impl<C: ChemBackend> World<C> {
             id,
             owner,
             slot,
+            burst,
             recipe: recipe.clone(),
             pos: [
                 thrower.pos[0] + aim[0] * THROW_REACH_M,
@@ -399,6 +414,7 @@ impl<C: ChemBackend> World<C> {
                 balloon: b.id,
                 compound: dominant_compound(&b.recipe),
                 volatility_q: (volatility * 255.0).round() as u8,
+                burst: b.burst,
                 pos_mm: [mm(b.pos[0]), mm(height), mm(b.pos[2])],
                 radius_mm: radius as u32,
             });
@@ -472,6 +488,8 @@ impl<C: ChemBackend> World<C> {
             h.u64(b.id as u64);
             h.u64(b.owner as u64);
             h.u64(b.slot as u64);
+            // The kind says its state, so the state is not hashed on its own.
+            h.u64(b.burst.kind as u64);
             for c in &b.recipe.chambers {
                 h.u64(c.compound as u64);
                 h.u64(c.volume_ml as u64);

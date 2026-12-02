@@ -8,6 +8,7 @@ package main
 import rl "vendor:raylib"
 import "carry"
 import "chem"
+import "chemistry"
 import "inventory"
 import "lab"
 import "core:fmt"
@@ -395,7 +396,8 @@ draw_spot_readout :: proc(w, h: f32, lo: ^carry.Loadout, line: int) {
 		slot := lo.slots[lo.spot_slot]
 		if slot.used {
 			label: [32]u8
-			text = fmt.bprintf(buf[:120], "hook %d  %v  %d ml", lo.spot_slot + 1, mix_label(&slot.mix, label[:]), int(carry.ml_of(&slot.mix) + 0.5))
+			becomes := chemistry.burst_of(&slot.mix)
+			text = fmt.bprintf(buf[:120], "hook %d  %v  %d ml  %s (%s)", lo.spot_slot + 1, mix_label(&slot.mix, label[:]), int(carry.ml_of(&slot.mix) + 0.5), chemistry.balloon_state_name(becomes.state), chemistry.burst_kind_name(becomes.kind))
 		} else {
 			text = fmt.bprintf(buf[:120], "hook %d  empty", lo.spot_slot + 1)
 		}

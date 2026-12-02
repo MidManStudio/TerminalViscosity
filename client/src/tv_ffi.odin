@@ -8,7 +8,7 @@ package main
 // Bindings for crates/tv_ffi/include/tv.h. Keep the two in step, and bump
 // TV_ABI_VERSION on both sides together.
 
-TV_ABI_VERSION :: 4
+TV_ABI_VERSION :: 5
 
 // The bit of the buttons byte of an input for the jump button, tv_proto::BUTTON_JUMP.
 TV_BUTTON_JUMP :: u8(1)
@@ -74,7 +74,9 @@ TvDetonateView :: struct {
 	balloon:      u16,
 	compound:     u16,
 	volatility_q: u8,
-	reserved:     [3]u8,
+	state:        u8, // what the balloon became: 0 splash, 1 explode, 2 gas
+	kind:         u8, // and its kind, counted across the states
+	reserved:     u8,
 	pos_mm:       [3]i32,
 	radius_mm:    u32,
 }
@@ -93,11 +95,13 @@ foreign tv {
 	tv_sizeof_player_view :: proc() -> u32 ---
 	tv_arena_radius_mm :: proc() -> u32 ---
 	tv_max_health :: proc() -> u32 ---
+	tv_burst_state_count :: proc() -> u32 ---
+	tv_burst_kind_count :: proc() -> u32 ---
 
 	tv_world_new :: proc(seed: u64) -> ^TvWorld ---
 	tv_world_free :: proc(w: ^TvWorld) ---
 
-	tv_encode_throw :: proc(chambers: [^]TvChamber, n: u32, slot: u8, dx, dy, dz: i16, power: u8, out: [^]u8, cap: u32) -> i32 ---
+	tv_encode_throw :: proc(chambers: [^]TvChamber, n: u32, slot, state, kind: u8, dx, dy, dz: i16, power: u8, out: [^]u8, cap: u32) -> i32 ---
 	tv_encode_input :: proc(forward, strafe: i8, yaw_mrad: i32, buttons: u8, out: [^]u8, cap: u32) -> i32 ---
 	tv_world_join :: proc(w: ^TvWorld, player: u8) -> i32 ---
 	tv_world_submit :: proc(w: ^TvWorld, player: u8, bytes: [^]u8, len: u32) -> i32 ---

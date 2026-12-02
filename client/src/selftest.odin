@@ -38,6 +38,8 @@ selftest :: proc() -> int {
 	check(&failures, tv_sizeof_player_view() == size_of(TvPlayerView), "TvPlayerView size matches")
 	check(&failures, tv_arena_radius_mm() == u32(arena.ARENA_RADIUS * 1000), "arena radius matches the simulation")
 	check(&failures, tv_max_health() == u32(arena.MAX_HEALTH), "starting hit points match the simulation")
+	check(&failures, tv_burst_state_count() == u32(len(chemistry.Balloon_State)), "the states of a balloon match the simulation")
+	check(&failures, tv_burst_kind_count() == u32(len(chemistry.Burst_Kind)), "the kinds of a burst match the simulation")
 	if failures > 0 do return 1
 
 	w := tv_world_new(5)
@@ -47,7 +49,7 @@ selftest :: proc() -> int {
 
 	chambers := [2]TvChamber{{compound = 1, volume_ml = 100}, {compound = 2, volume_ml = 50}}
 	cmd: [64]u8
-	n := tv_encode_throw(raw_data(chambers[:]), 2, 1, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	n := tv_encode_throw(raw_data(chambers[:]), 2, 1, 0, 0, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
 	check(&failures, n > 0, "throw command encoded")
 	check(&failures, tv_world_submit(w, 1, raw_data(cmd[:]), u32(n)) == TV_OK, "command accepted")
 
@@ -89,6 +91,7 @@ selftest :: proc() -> int {
 	selftest_book(&failures)
 	selftest_stock(&failures)
 	selftest_wall_things(&failures)
+	selftest_burst_class(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -1005,4 +1008,51 @@ selftest_wall_things :: proc(failures: ^int) {
 	check(failures, inside, "the rack and the cabinet on each wall are inside the room")
 	check(failures, facing, "and are on the room's side of the wall they hang on")
 	check(failures, accepted, "and every one of those places is one that can_place accepts")
+}
+
+// What a balloon becomes goes through the real world and back: a throw that says a gas of smoke bursts as a gas of smoke,
+// the encoder refuses a state and a kind that do not go together, and a balloon of each mixture in the lab gets a kind
+// of its own state.
+selftest_burst_class :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	chamber := TvChamber{compound = 1, volume_ml = 100}
+	cmd: [64]u8
+	refused := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Splash), u8(chemistry.Burst_Kind.Blast_Push_Back), 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	check(failures, refused < 0, "the encoder refuses a splash with the kind of a blast")
+	n := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Gas), u8(chemistry.Burst_Kind.Gas_Smoke), 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	check(failures, n > 0, "a gas of smoke is encoded")
+	w := tv_world_new(9)
+	defer tv_world_free(w)
+	check(failures, tv_world_join(w, 0) == TV_OK && tv_world_submit(w, 0, raw_data(cmd[:]), u32(max(n, 0))) == TV_OK, "and the world takes it")
+	events: [1200]u8
+	dets: [8]TvDetonateView
+	got := false
+	for _ in 0 ..< 600 {
+		tv_world_step(w)
+		len_events := tv_world_take_events(w, raw_data(events[:]), len(events))
+		if len_events > 0 && tv_events_decode(raw_data(events[:]), u32(len_events), raw_data(dets[:]), len(dets)) > 0 {
+			got = true
+			break
+		}
+	}
+	check(failures, got, "the balloon bursts")
+	check(failures, got && dets[0].state == u8(chemistry.Balloon_State.Gas) && dets[0].kind == u8(chemistry.Burst_Kind.Gas_Smoke), "as the gas of smoke that was thrown")
+	kinds_agree := true
+	for id in chemistry.Id {
+		if id == .None {
+			continue
+		}
+		m: chemistry.Mixture
+		chemistry.mix_add(&m, id, 100, 1, carry.ROOM_C)
+		b := chemistry.burst_of(&m)
+		kinds_agree = kinds_agree && chemistry.burst_kind_state(b.kind) == b.state
+	}
+	check(failures, kinds_agree, "every compound in a balloon gets a kind of its own state")
 }

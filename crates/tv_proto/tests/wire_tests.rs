@@ -9,8 +9,8 @@ use tv_proto::wire::{
     Snapshot, BALLOON_STATE_BYTES, PLAYER_STATE_BYTES, SNAPSHOT_HEADER_BYTES,
 };
 use tv_proto::{
-    q_to_yaw, yaw_to_q, DecodeError, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS,
-    MAX_PAYLOAD_BYTES, MAX_PLAYERS,
+    q_to_yaw, yaw_to_q, BurstClass, DecodeError, BURST_KINDS, BURST_KIND_FIRST, BURST_STATES,
+    BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS, MAX_PAYLOAD_BYTES, MAX_PLAYERS,
 };
 
 fn recipe(n: usize) -> Recipe {
@@ -39,7 +39,7 @@ fn player(i: u8) -> PlayerState {
     PlayerState {
         id: i,
         pos_mm: [i as i32 * 1500, 0, -(i as i32) * 900 - 12_345],
-        yaw_q: i as u16 * 8191,
+        yaw_q: (i as u16).wrapping_mul(8191),
         hp: i,
     }
 }
@@ -56,6 +56,7 @@ fn full_snapshot() -> Snapshot {
 fn command_roundtrip() {
     let cmd = Command::Throw {
         slot: 2,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: recipe(3),
         dir: [100, -200, 300],
         power: 200,
@@ -100,6 +101,7 @@ fn events_roundtrip() {
             balloon: 1,
             compound: 2,
             volatility_q: 255,
+            burst: BurstClass { state: 2, kind: 11 },
             pos_mm: [1, -2, 3],
             radius_mm: 4,
         },
@@ -107,6 +109,7 @@ fn events_roundtrip() {
             balloon: 9,
             compound: 8,
             volatility_q: 0,
+            burst: BurstClass { state: 1, kind: 6 },
             pos_mm: [-1, 0, 7],
             radius_mm: 600,
         },
@@ -137,6 +140,7 @@ fn one_event_per_balloon_fits_one_datagram() {
         balloon: 0,
         compound: 0,
         volatility_q: 0,
+        burst: BurstClass::PLAIN,
         pos_mm: [0; 3],
         radius_mm: 0,
     };
@@ -175,6 +179,7 @@ fn heading_survives_the_wire_and_wraps() {
 fn every_truncation_fails_without_panicking() {
     let cmd = Command::Throw {
         slot: 1,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: recipe(MAX_CHAMBERS),
         dir: [1, 2, 3],
         power: 9,
@@ -212,6 +217,7 @@ fn every_truncation_fails_without_panicking() {
 fn trailing_bytes_are_rejected() {
     let mut bytes = Command::Throw {
         slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
         recipe: recipe(1),
         dir: [0; 3],
         power: 1,
@@ -238,11 +244,11 @@ fn bad_tags_and_counts_are_rejected() {
             max: MAX_PLAYERS
         })
     );
-    // zero chambers (the byte after the tag is the slot)
-    assert!(Command::decode(&[0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
+    // zero chambers (after the tag come the slot, the state and the kind)
+    assert!(Command::decode(&[0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
     // five chambers
     assert!(matches!(
-        Command::decode(&[0x10, 0, 5]),
+        Command::decode(&[0x10, 0, 0, 0, 5]),
         Err(DecodeError::TooMany { .. })
     ));
 }
@@ -267,5 +273,107 @@ fn random_bytes_never_panic() {
         let _ = Command::decode(&buf);
         let _ = Snapshot::decode(&buf);
         let _ = decode_events(&buf);
+    }
+}
+
+#[test]
+fn what_a_balloon_becomes_goes_with_the_throw_and_comes_back_in_the_burst() {
+    let cmd = Command::Throw {
+        slot: 1,
+        burst: BurstClass { state: 2, kind: 12 },
+        recipe: recipe(2),
+        dir: [1, 2, 3],
+        power: 90,
+    };
+    let bytes = cmd.encode();
+    assert_eq!(Command::decode(&bytes), Ok(cmd));
+    // The state and the kind are the two bytes after the slot.
+    assert_eq!(&bytes[..4], &[0x10, 1, 2, 12]);
+    // And in the burst they are the two bytes after the volatility.
+    let e = Event::Detonate {
+        balloon: 7,
+        compound: 3,
+        volatility_q: 9,
+        burst: BurstClass { state: 1, kind: 7 },
+        pos_mm: [0; 3],
+        radius_mm: 1,
+    };
+    let bytes = encode_events(&[e]).unwrap();
+    let back = decode_events(&bytes).unwrap();
+    assert_eq!(back, vec![e]);
+    assert!(bytes.windows(2).any(|w| w == [1, 7]));
+}
+
+#[test]
+fn a_state_and_a_kind_have_to_go_together() {
+    assert_eq!(BURST_STATES, 3);
+    assert_eq!(BURST_KINDS, 15);
+    assert_eq!(BURST_KIND_FIRST, [0, 5, 9]);
+    assert_eq!(BurstClass::PLAIN, BurstClass { state: 0, kind: 0 });
+    assert!(BurstClass::PLAIN.is_valid());
+    // Five splash kinds, four exploder kinds and six gas kinds, and nothing else is valid.
+    for state in 0..=255u8 {
+        for kind in 0..=255u8 {
+            let want = match state {
+                0 => kind < 5,
+                1 => (5..9).contains(&kind),
+                2 => (9..15).contains(&kind),
+                _ => false,
+            };
+            assert_eq!(
+                BurstClass { state, kind }.is_valid(),
+                want,
+                "state {state} kind {kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_throw_or_a_burst_with_a_state_and_kind_that_do_not_go_together_is_refused() {
+    let good = Command::Throw {
+        slot: 0,
+        burst: BurstClass { state: 1, kind: 5 },
+        recipe: recipe(1),
+        dir: [0, 1, 0],
+        power: 1,
+    }
+    .encode();
+    assert!(Command::decode(&good).is_ok());
+    for (state, kind) in [
+        (3u8, 0u8),
+        (0, 5),
+        (1, 4),
+        (1, 9),
+        (2, 8),
+        (2, 15),
+        (255, 255),
+    ] {
+        let mut bad = good.clone();
+        bad[2] = state;
+        bad[3] = kind;
+        assert_eq!(
+            Command::decode(&bad),
+            Err(DecodeError::BadValue("burst class")),
+            "state {state} kind {kind}"
+        );
+    }
+    let event = Event::Detonate {
+        balloon: 1,
+        compound: 1,
+        volatility_q: 0,
+        burst: BurstClass { state: 0, kind: 4 },
+        pos_mm: [0; 3],
+        radius_mm: 1,
+    };
+    let bytes = encode_events(&[event]).unwrap();
+    assert!(decode_events(&bytes).is_ok());
+    // The class is the two bytes after tag, balloon, compound and volatility, and after the list's own header.
+    let at = bytes.windows(2).position(|w| w == [0, 4]).unwrap();
+    for (state, kind) in [(3u8, 0u8), (0, 5), (2, 8)] {
+        let mut bad = bytes.clone();
+        bad[at] = state;
+        bad[at + 1] = kind;
+        assert!(decode_events(&bad).is_err(), "state {state} kind {kind}");
     }
 }

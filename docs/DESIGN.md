@@ -42,11 +42,11 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 - Exploder kinds: push back; toxic, which leaves fumes; endothermic, which strips the oxygen away; freeze.
 - Gas kinds: toxic; smoke; freeze; burn; one that makes a flood; one that confuses.
 
-**Built.** A burst carries a compound, a volatility from 0 to 1 and a radius. The three states and the kinds do not exist yet.
+**Built.** A burst carries a compound, a volatility from 0 to 1, a radius, and the state and kind that the thrower said the balloon becomes, worked out in `burst.odin` from the whole mixture in the balloon: a gas if the mixture is at or over its boiling point, an explosion if it is volatile enough, a splash if neither, and the kind from the strongest status of its harm, and then how it kills. The arena draws a splash, a blast and a cloud of gas differently, and the slot line and the hook line say what a balloon will become. What a state does to a player is not built: the damage is the same for all three. Six of the fifteen kinds cannot happen yet, because the harm vocabulary has no cold, no flood and no loss of oxygen. Not seen on a phone.
 
 **Locked (the owner said yes).** The mixture in the balloon decides both, so that the lab teaches the arena and nobody designs fifteen effects by hand: the volatility and the boiling point of the mixture decide whether it splashes, explodes or turns to gas, and the harm of its compounds decides the kind.
 
-**Open.** What each status does per second and for how long, what each death looks like, and how fumes, fire and flood are drawn on a phone.
+**Open.** What each status does per second and for how long, what each death looks like, and how fumes, fire and flood are drawn on a phone. And what each of the three states does to a player, which the thresholds and the mapping from harm to kind built so far are first guesses for.
 
 ## Bets and the money loop
 

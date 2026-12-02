@@ -27,6 +27,8 @@ fn encode_lob(power: u8) -> Vec<u8> {
             2,
             1,
             0,
+            0,
+            0,
             1000,
             0,
             power,
@@ -305,12 +307,24 @@ fn null_pointers_and_bad_input_return_errors() {
         let mut tiny = [0u8; 2];
         assert_eq!(tv_world_snapshot(w, tiny.as_mut_ptr(), 2), TV_ERR_CAPACITY);
         assert_eq!(
-            tv_encode_throw(std::ptr::null(), 1, 0, 0, 1, 0, 1, tiny.as_mut_ptr(), 2),
+            tv_encode_throw(
+                std::ptr::null(),
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1,
+                tiny.as_mut_ptr(),
+                2
+            ),
             TV_ERR_NULL
         );
         let ch = [TvChamber::default(); 5];
         assert_eq!(
-            tv_encode_throw(ch.as_ptr(), 5, 0, 0, 1, 0, 1, tiny.as_mut_ptr(), 2),
+            tv_encode_throw(ch.as_ptr(), 5, 0, 0, 0, 0, 1, 0, 1, tiny.as_mut_ptr(), 2),
             TV_ERR_ARG
         );
         tv_world_free(w);
@@ -416,7 +430,21 @@ fn encode_throw_at(dx: i16, dy: i16, dz: i16, power: u8) -> Vec<u8> {
     };
     let mut buf = vec![0u8; 64];
     // SAFETY: `chamber` is one element and `buf` has 64 writable bytes.
-    let n = unsafe { tv_encode_throw(&chamber, 1, 0, dx, dy, dz, power, buf.as_mut_ptr(), 64) };
+    let n = unsafe {
+        tv_encode_throw(
+            &chamber,
+            1,
+            0,
+            0,
+            0,
+            dx,
+            dy,
+            dz,
+            power,
+            buf.as_mut_ptr(),
+            64,
+        )
+    };
     assert!(n > 0, "encode failed: {n}");
     buf.truncate(n as usize);
     buf
@@ -482,4 +510,102 @@ fn a_balloon_that_hits_takes_hit_points_off_the_decoded_player() {
     );
     // SAFETY: `w` was created above and is freed exactly once.
     unsafe { tv_world_free(w) };
+}
+
+fn encode_throw_class(state: u8, kind: u8) -> i32 {
+    let chamber = TvChamber {
+        compound: 1,
+        volume_ml: 100,
+    };
+    let mut buf = vec![0u8; 64];
+    // SAFETY: `chamber` is one element and `buf` has 64 writable bytes.
+    unsafe {
+        tv_encode_throw(
+            &chamber,
+            1,
+            0,
+            state,
+            kind,
+            0,
+            1000,
+            0,
+            100,
+            buf.as_mut_ptr(),
+            64,
+        )
+    }
+}
+
+#[test]
+fn a_state_and_kind_that_do_not_go_together_are_refused_by_the_encoder() {
+    for (state, kind) in [
+        (3u8, 0u8),
+        (0, 5),
+        (1, 4),
+        (1, 9),
+        (2, 8),
+        (2, 15),
+        (255, 255),
+    ] {
+        assert_eq!(
+            encode_throw_class(state, kind),
+            TV_ERR_ARG,
+            "{state} {kind}"
+        );
+    }
+    for (state, kind) in [(0u8, 0u8), (0, 4), (1, 5), (1, 8), (2, 9), (2, 14)] {
+        assert!(encode_throw_class(state, kind) > 0, "{state} {kind}");
+    }
+}
+
+#[test]
+fn what_a_balloon_becomes_comes_back_in_the_burst_view() {
+    let w = tv_world_new(1);
+    let mut cmd = vec![0u8; 64];
+    // SAFETY: `chamber` is one element and `cmd` has 64 writable bytes.
+    let n = unsafe {
+        let chamber = TvChamber {
+            compound: 1,
+            volume_ml: 100,
+        };
+        tv_encode_throw(&chamber, 1, 0, 2, 13, 0, 1000, 0, 100, cmd.as_mut_ptr(), 64)
+    };
+    assert!(n > 0);
+    // SAFETY: `w` is live and `cmd` holds `n` valid bytes.
+    unsafe {
+        assert_eq!(tv_world_join(w, 0), TV_OK);
+        assert_eq!(tv_world_submit(w, 0, cmd.as_ptr(), n as u32), TV_OK);
+    }
+    let mut buf = vec![0u8; 1200];
+    let mut got = None;
+    for _ in 0..(60 * 8) {
+        // SAFETY: `w` is live and `buf` has 1200 writable bytes.
+        let len = unsafe {
+            tv_world_step(w);
+            tv_world_take_events(w, buf.as_mut_ptr(), 1200)
+        };
+        if len > 0 {
+            let mut dets = [TvDetonateView::default(); 8];
+            // SAFETY: `buf` holds `len` valid bytes and `dets` has 8 slots.
+            let count = unsafe { tv_events_decode(buf.as_ptr(), len as u32, dets.as_mut_ptr(), 8) };
+            if count > 0 {
+                got = Some(dets[0]);
+                break;
+            }
+        }
+    }
+    let view = got.expect("the balloon burst");
+    assert_eq!((view.state, view.kind, view.reserved), (2, 13, 0));
+    // SAFETY: `w` was created above and is freed exactly once.
+    unsafe { tv_world_free(w) };
+}
+
+#[test]
+fn the_client_can_ask_how_many_states_and_kinds_there_are() {
+    assert_eq!(tv_burst_state_count(), 3);
+    assert_eq!(tv_burst_kind_count(), 15);
+    let header = include_str!("../include/tv.h");
+    assert!(header.contains("uint32_t tv_burst_state_count(void);"));
+    assert!(header.contains("uint32_t tv_burst_kind_count(void);"));
+    assert!(header.contains("uint8_t state;\n    uint8_t kind;\n    uint8_t reserved;"));
 }

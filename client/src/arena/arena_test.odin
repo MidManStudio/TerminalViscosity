@@ -97,9 +97,30 @@ slots_follow_the_hooks_one_for_one :: proc(t: ^testing.T) {
 	chemistry.mix_add(&lo.slots[1].mix, .Water, 0.05, 0.25, carry.ROOM_C)
 	s := slots_from_loadout(&lo)
 	testing.expect(t, !s[0].used, "an empty hook stays empty")
-	testing.expect_value(t, s[1], Slot{used = true, mix = lo.slots[1].mix, compound = 4, ml = 640, art = 7})
+	testing.expect_value(t, s[1], Slot{used = true, mix = lo.slots[1].mix, compound = 4, ml = 640, burst = {.Splash, .Splash_Acidic}, art = 7})
 	testing.expect_value(t, s[1].mix.count, 2) // the slot has the whole mixture, and the wire fields the main part
-	testing.expect_value(t, s[2], Slot{used = true, mix = lo.slots[2].mix, compound = 9, ml = 1000})
+	testing.expect_value(t, s[2], Slot{used = true, mix = lo.slots[2].mix, compound = 9, ml = 1000, burst = {.Gas, .Gas_Toxic}})
+}
+
+@(test)
+each_slot_knows_what_its_balloon_becomes_from_the_whole_mixture :: proc(t: ^testing.T) {
+	// The compound there is most of is all the wire carries, and what the balloon becomes comes from all of the mixture: a
+	// balloon that is mostly water with some ether in it is a splash, and the same ether alone blows.
+	ether := balloon(u16(chemistry.Id.Diethyl_Ether), 200)
+	mixed := balloon(u16(chemistry.Id.Water), 300)
+	chemistry.mix_add(&mixed.mix, .Diethyl_Ether, 100, 1.0, carry.ROOM_C)
+	hot := balloon(u16(chemistry.Id.Water), 300)
+	hot.mix.heat_c = 130
+	lo := loadout_with({ether, mixed, hot})
+	s := slots_from_loadout(&lo)
+	testing.expect_value(t, s[0].burst, chemistry.Burst{.Explode, .Blast_Push_Back})
+	testing.expect_value(t, s[1].compound, u16(chemistry.Id.Water))
+	testing.expect_value(t, s[1].burst.state, chemistry.Balloon_State.Splash)
+	testing.expect_value(t, s[2].burst, chemistry.Burst{.Gas, .Gas_Smoke}) // water at 130 degrees is steam
+	// And the practice balloon is a plain splash of water.
+	empty := loadout_with({})
+	practice := slots_from_loadout(&empty)
+	testing.expect_value(t, practice[0].burst, chemistry.PLAIN_BURST)
 }
 
 @(test)

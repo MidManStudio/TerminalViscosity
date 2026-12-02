@@ -64,6 +64,7 @@ Burst :: struct {
 	balloon:    u16,
 	compound:   u16,
 	volatility: f32,
+	burst:      chemistry.Burst, // what it became, as the thrower said
 	pos:        Vec3,
 	radius:     f32,
 }
@@ -94,6 +95,7 @@ Input :: struct {
 // aimed. `dir` need not be a unit vector.
 Throw :: struct {
 	slot:     u8,
+	burst:    chemistry.Burst, // what the balloon becomes when it lands, worked out from its mixture
 	compound: u16,
 	ml:       u16,
 	dir:      Vec3,
@@ -216,6 +218,7 @@ Slot :: struct {
 	mix:      chemistry.Mixture, // the whole mixture the balloon carries
 	compound: u16, // the compound there is most of, which is all the wire carries so far
 	ml:       u16, // and the whole volume
+	burst:    chemistry.Burst, // what the mixture becomes when the balloon lands
 	art:      u16,
 	practice: bool,
 }
@@ -235,6 +238,7 @@ slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]S
 			mix      = m,
 			compound = carry.main_of(&m),
 			ml       = u16(clamp(carry.ml_of(&m) + 0.5, 1, f32(carry.BALLOON_REST_ML))),
+			burst    = chemistry.burst_of(&m),
 			art      = item.art,
 		}
 	}
@@ -243,6 +247,7 @@ slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]S
 			used     = true,
 			compound = u16(chemistry.Id.Water),
 			ml       = PRACTICE_ML,
+			burst    = chemistry.PLAIN_BURST,
 			practice = true,
 		}
 		chemistry.mix_add(&slots[0].mix, .Water, f32(PRACTICE_ML), carry.SINK_PURITY, carry.ROOM_C)

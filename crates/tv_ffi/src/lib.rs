@@ -14,11 +14,11 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use tv_proto::wire::{decode_events, encode_events, q_to_yaw, yaw_to_q, Command, Event, Snapshot};
-use tv_proto::{Chamber, Recipe, MAX_CHAMBERS};
+use tv_proto::{BurstClass, Chamber, Recipe, BURST_KINDS, BURST_STATES, MAX_CHAMBERS};
 use tv_sim::{NullChem, World};
 
 /// Bumped whenever any signature or struct layout in `tv.h` changes.
-pub const TV_ABI_VERSION: u32 = 4;
+pub const TV_ABI_VERSION: u32 = 5;
 /// Success.
 pub const TV_OK: i32 = 0;
 /// A required pointer was null.
@@ -98,8 +98,12 @@ pub struct TvDetonateView {
     pub compound: u16,
     /// 0 to 255.
     pub volatility_q: u8,
+    /// What the balloon became: 0 splash, 1 explode, 2 gas.
+    pub state: u8,
+    /// Its kind, counted across the states.
+    pub kind: u8,
     /// Padding, always zero.
-    pub reserved: [u8; 3],
+    pub reserved: u8,
     /// Impact point in millimetres.
     pub pos_mm: [i32; 3],
     /// Area-of-effect radius in millimetres.
@@ -181,6 +185,19 @@ pub extern "C" fn tv_sizeof_detonate_view() -> u32 {
     std::mem::size_of::<TvDetonateView>() as u32
 }
 
+/// How many states a balloon can burst as, `tv_proto::BURST_STATES`. The client checks its own list of them
+/// against this one.
+#[no_mangle]
+pub extern "C" fn tv_burst_state_count() -> u32 {
+    BURST_STATES as u32
+}
+
+/// How many kinds there are across the states, `tv_proto::BURST_KINDS`.
+#[no_mangle]
+pub extern "C" fn tv_burst_kind_count() -> u32 {
+    BURST_KINDS as u32
+}
+
 /// Creates a world. Returns null if creation failed. Free it with `tv_world_free`.
 #[no_mangle]
 pub extern "C" fn tv_world_new(seed: u64) -> *mut TvWorld {
@@ -206,8 +223,9 @@ pub unsafe extern "C" fn tv_world_free(w: *mut TvWorld) {
     }
 }
 
-/// Encodes a throw command into `out`. `slot` is the loadout slot the balloon comes from.
-/// Returns bytes written or a negative error.
+/// Encodes a throw command into `out`. `slot` is the loadout slot the balloon comes from, and `state` and
+/// `kind` what the balloon becomes when it lands: a state, and a kind that belongs to it. Returns bytes
+/// written or a negative error, `TV_ERR_ARG` for a state or kind that does not exist or do not go together.
 ///
 /// # Safety
 /// `chambers` must be valid for `n` reads and `out` for `cap` writes.
@@ -216,6 +234,8 @@ pub unsafe extern "C" fn tv_encode_throw(
     chambers: *const TvChamber,
     n: u32,
     slot: u8,
+    state: u8,
+    kind: u8,
     dx: i16,
     dy: i16,
     dz: i16,
@@ -228,6 +248,10 @@ pub unsafe extern "C" fn tv_encode_throw(
             return TV_ERR_NULL;
         }
         if n == 0 || n as usize > MAX_CHAMBERS {
+            return TV_ERR_ARG;
+        }
+        let burst = BurstClass { state, kind };
+        if !burst.is_valid() {
             return TV_ERR_ARG;
         }
         // SAFETY: non-null, and the caller promises `n` readable elements.
@@ -243,6 +267,7 @@ pub unsafe extern "C" fn tv_encode_throw(
         };
         let bytes = Command::Throw {
             slot,
+            burst,
             recipe,
             dir: [dx, dy, dz],
             power,
@@ -545,6 +570,7 @@ pub unsafe extern "C" fn tv_events_decode(
                 balloon,
                 compound,
                 volatility_q,
+                burst,
                 pos_mm,
                 radius_mm,
             } = *e;
@@ -552,7 +578,9 @@ pub unsafe extern "C" fn tv_events_decode(
                 balloon,
                 compound,
                 volatility_q,
-                reserved: [0; 3],
+                state: burst.state,
+                kind: burst.kind,
+                reserved: 0,
                 pos_mm,
                 radius_mm,
             };

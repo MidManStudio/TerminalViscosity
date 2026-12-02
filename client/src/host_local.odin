@@ -159,7 +159,7 @@ local_throw :: proc(h: ^Local_Host, player: u8, throw: arena.Throw) -> bool {
 	chamber := TvChamber{compound = throw.compound, volume_ml = throw.ml}
 	dir := arena.dir_wire(throw.dir)
 	cmd: [64]u8
-	n := tv_encode_throw(&chamber, 1, throw.slot, dir.x, dir.y, dir.z, throw.power, raw_data(cmd[:]), len(cmd))
+	n := tv_encode_throw(&chamber, 1, throw.slot, u8(throw.burst.state), u8(throw.burst.kind), dir.x, dir.y, dir.z, throw.power, raw_data(cmd[:]), len(cmd))
 	if n <= 0 {
 		return false
 	}
@@ -179,7 +179,7 @@ local_bot_tick :: proc(h: ^Local_Host) {
 		act := arena.bot_step(&b.bot, &h.curr, b.id, TICK_DT)
 		local_send(h, b.id, act.input)
 		if act.throw {
-			local_throw(h, b.id, {slot = 0, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = act.dir, power = act.power})
+			local_throw(h, b.id, {slot = 0, burst = chemistry.PLAIN_BURST, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = act.dir, power = act.power})
 		}
 	}
 }
@@ -216,6 +216,7 @@ local_take_bursts :: proc(h: ^Local_Host) {
 			balloon    = d.balloon,
 			compound   = d.compound,
 			volatility = f32(d.volatility_q) / 255,
+			burst      = {chemistry.Balloon_State(d.state), chemistry.Burst_Kind(d.kind)}, // the wire has checked them
 			pos        = {f32(d.pos_mm[0]), f32(d.pos_mm[1]), f32(d.pos_mm[2])} * 0.001,
 			radius     = f32(d.radius_mm) * 0.001,
 		}

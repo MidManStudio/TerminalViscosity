@@ -47,6 +47,58 @@ pub fn q_to_yaw(q: u16) -> f32 {
     q as f32 / 65536.0 * std::f32::consts::TAU
 }
 
+/// How many states a balloon can burst as: it splashes, explodes or turns to gas.
+pub const BURST_STATES: u8 = 3;
+/// How many kinds there are across the states. The kinds of each state follow those of the one before it.
+pub const BURST_KINDS: u8 = 15;
+/// Where the kinds of each state begin: five splash kinds, four exploder kinds and six gas kinds.
+pub const BURST_KIND_FIRST: [u8; BURST_STATES as usize] = [0, 5, 9];
+
+/// What a balloon will do when it lands, as the thrower's client worked it out from the mixture in it: a state and
+/// one of the kinds of that state. The simulation carries it to the burst and does not read it yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BurstClass {
+    /// 0 splash, 1 explode, 2 gas.
+    pub state: u8,
+    /// The kind, counted across all the states, see [`BURST_KIND_FIRST`].
+    pub kind: u8,
+}
+
+impl BurstClass {
+    /// A splash of the plain kind, which is what a balloon of water is.
+    pub const PLAIN: BurstClass = BurstClass { state: 0, kind: 0 };
+
+    /// Whether the state is one there is and the kind is one of that state's, which also says that it is a kind
+    /// there is, because the kinds of the last state end at `BURST_KINDS`.
+    pub fn is_valid(&self) -> bool {
+        if self.state >= BURST_STATES {
+            return false;
+        }
+        let first = BURST_KIND_FIRST[self.state as usize];
+        let end = BURST_KIND_FIRST
+            .get(self.state as usize + 1)
+            .copied()
+            .unwrap_or(BURST_KINDS);
+        (first..end).contains(&self.kind)
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.u8(self.state);
+        w.u8(self.kind);
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let class = BurstClass {
+            state: r.u8()?,
+            kind: r.u8()?,
+        };
+        if !class.is_valid() {
+            return Err(DecodeError::BadValue("burst class"));
+        }
+        Ok(class)
+    }
+}
+
 /// One sealed compartment of a balloon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chamber {
@@ -102,6 +154,8 @@ pub enum Command {
         /// Which slot of the thrower's loadout the balloon came from. It comes back in the
         /// balloon's `flags`, so every client can pick the drawing that goes with it.
         slot: u8,
+        /// What the balloon becomes when it lands, as the thrower worked it out from its whole mixture.
+        burst: BurstClass,
         /// Contents of the balloon.
         recipe: Recipe,
         /// Aim direction, not required to be normalized.
@@ -131,12 +185,14 @@ impl Command {
         match self {
             Command::Throw {
                 slot,
+                burst,
                 recipe,
                 dir,
                 power,
             } => {
                 w.u8(TAG_CMD_THROW);
                 w.u8(*slot);
+                burst.write(&mut w);
                 recipe.write(&mut w);
                 for d in dir {
                     w.i16(*d);
@@ -165,11 +221,13 @@ impl Command {
         let out = match r.u8()? {
             TAG_CMD_THROW => {
                 let slot = r.u8()?;
+                let burst = BurstClass::read(&mut r)?;
                 let recipe = Recipe::read(&mut r)?;
                 let dir = [r.i16()?, r.i16()?, r.i16()?];
                 let power = r.u8()?;
                 Command::Throw {
                     slot,
+                    burst,
                     recipe,
                     dir,
                     power,
@@ -199,6 +257,8 @@ pub enum Event {
         compound: CompoundId,
         /// 0 to 255, where 255 is fully volatile.
         volatility_q: u8,
+        /// What the balloon became, as its thrower said.
+        burst: BurstClass,
         /// Impact point in millimetres.
         pos_mm: [i32; 3],
         /// Area-of-effect radius in millimetres.
@@ -213,6 +273,7 @@ impl Event {
                 balloon,
                 compound,
                 volatility_q,
+                burst,
                 pos_mm,
                 radius_mm,
             } => {
@@ -220,6 +281,7 @@ impl Event {
                 w.u16(*balloon);
                 w.u16(*compound);
                 w.u8(*volatility_q);
+                burst.write(w);
                 for p in pos_mm {
                     w.i32(*p);
                 }
@@ -234,6 +296,7 @@ impl Event {
                 balloon: r.u16()?,
                 compound: r.u16()?,
                 volatility_q: r.u8()?,
+                burst: BurstClass::read(r)?,
                 pos_mm: [r.i32()?, r.i32()?, r.i32()?],
                 radius_mm: r.u32()?,
             }),
