@@ -298,3 +298,89 @@ a_compound_can_be_lit_at_its_flash_point_and_not_below_it :: proc(t: ^testing.T)
 	at := pure_mix(.Acetic_Acid, 39)
 	testing.expect(t, abs(mix_volatility(&at) - 0.2) < 0.0001, "at its flash point it can be lit")
 }
+
+@(test)
+the_harm_in_a_throw_is_what_the_pages_say_for_each_compound_on_its_own :: proc(t: ^testing.T) {
+	water := pure_mix(.Water)
+	testing.expect_value(t, throw_harm_of(&water), PLAIN_HARM)
+	testing.expect_value(t, PLAIN_HARM, Throw_Harm{damage = 20})
+	// Sulfuric acid: 70 hit points, corroding at 0.6 for 6 seconds. It cannot be lit, so it is not volatile.
+	acid := pure_mix(.Sulfuric_Acid)
+	harm := throw_harm_of(&acid)
+	testing.expect_value(t, harm.damage, u8(70))
+	testing.expect_value(t, harm.volatility_q, u8(0))
+	testing.expect_value(t, harm.statuses[0], Throw_Status{.Corroding, 153, 60})
+	testing.expect_value(t, harm.statuses[1], Throw_Status{})
+	// Ether: 45, drowsy at 0.6 for 6 seconds, and 0.8 volatile.
+	ether := pure_mix(.Diethyl_Ether)
+	harm = throw_harm_of(&ether)
+	testing.expect_value(t, harm.damage, u8(45))
+	testing.expect_value(t, harm.volatility_q, u8(204))
+	testing.expect_value(t, harm.statuses[0], Throw_Status{.Drowsy, 153, 60})
+	// Chlorine: 65, choking at 0.8 for 6 seconds.
+	cl := pure_mix(.Chlorine)
+	harm = throw_harm_of(&cl)
+	testing.expect_value(t, harm.damage, u8(65))
+	testing.expect_value(t, harm.statuses[0], Throw_Status{.Choking, 204, 60})
+	// Ethylene: 35, burning at 0.5 for 4 seconds, and 0.7 volatile at 20 degrees.
+	ethylene := pure_mix(.Ethylene)
+	harm = throw_harm_of(&ethylene)
+	testing.expect_value(t, harm.damage, u8(35))
+	testing.expect_value(t, harm.volatility_q, u8(179))
+	testing.expect_value(t, harm.statuses[0], Throw_Status{.Burning, 128, 40})
+}
+
+@(test)
+the_harm_in_a_throw_follows_the_mixture_and_holds_two_statuses_at_most :: proc(t: ^testing.T) {
+	// Half acid and half water: half of 70 and half of 20, and the acid's status at the share it has.
+	m: Mixture
+	mix_add(&m, .Sulfuric_Acid, 50, 1.0, 20)
+	mix_add(&m, .Water, 50, 1.0, 20)
+	harm := throw_harm_of(&m)
+	testing.expect_value(t, harm.damage, u8(45))
+	testing.expect_value(t, harm.statuses[0].status, Status.Corroding)
+	testing.expect(t, harm.statuses[0].power_q > 0 && harm.statuses[0].power_q <= 153, "corroding is no stronger than the acid alone")
+	// Three compounds with a status each: two of the statuses go in.
+	three: Mixture
+	mix_add(&three, .Sulfur_Dioxide, 40, 1.0, 20)
+	mix_add(&three, .Ethylene, 30, 1.0, 20)
+	mix_add(&three, .Diethyl_Ether, 30, 1.0, 20)
+	h3 := throw_harm_of(&three)
+	count := 0
+	for s in h3.statuses {
+		if s.status != .None {
+			count += 1
+		}
+	}
+	testing.expect_value(t, count, 2)
+	// An empty balloon does nothing.
+	empty: Mixture
+	testing.expect_value(t, throw_harm_of(&empty), Throw_Harm{})
+	// Every status of every compound alone is one that the world has a kind for, and a time and a power that go in a byte.
+	for id in Id {
+		if id == .None {
+			continue
+		}
+		m1 := pure_mix(id)
+		h := throw_harm_of(&m1)
+		for s in h.statuses {
+			if s.status != .None {
+				testing.expectf(t, s.power_q > 0 && s.tenths > 0 && int(s.status) <= 4, "%v: %v", id, s)
+			}
+		}
+	}
+}
+
+@(test)
+a_status_has_a_bit_and_a_name :: proc(t: ^testing.T) {
+	testing.expect_value(t, status_bit(.None), u8(0))
+	testing.expect_value(t, status_bit(.Burning), u8(1))
+	testing.expect_value(t, status_bit(.Corroding), u8(2))
+	testing.expect_value(t, status_bit(.Choking), u8(4))
+	testing.expect_value(t, status_bit(.Drowsy), u8(8))
+	testing.expect_value(t, status_name(.None), "")
+	testing.expect_value(t, status_name(.Burning), "burning")
+	testing.expect_value(t, status_name(.Corroding), "corroding")
+	testing.expect_value(t, status_name(.Choking), "choking")
+	testing.expect_value(t, status_name(.Drowsy), "drowsy")
+}

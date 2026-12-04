@@ -258,3 +258,57 @@ burst_kind_name :: proc(kind: Burst_Kind) -> string {
 	}
 	return ""
 }
+
+// A status as it goes in a throw: which one, how strong from 0 to 255 for 0 to 1, and how long in tenths of a second.
+Throw_Status :: struct {
+	status:  Status,
+	power_q: u8,
+	tenths:  u8,
+}
+
+// What a balloon does to the player it bursts on, as the throw carries it to the world, which has no table of the
+// compounds: the hit points at a point blank, the volatility from 0 to 255 for 0 to 1, and the statuses.
+Throw_Harm :: struct {
+	damage:       u8,
+	volatility_q: u8,
+	statuses:     [MAX_STATUSES]Throw_Status,
+}
+
+// The harm of a balloon of water, which is a practice balloon and a bot's balloon: 20 hit points and nothing else.
+PLAIN_HARM :: Throw_Harm{damage = 20}
+
+// What a balloon of this mixture does to a player, from the harm of its compounds (`harm_of`) and its volatility.
+throw_harm_of :: proc(m: ^Mixture) -> Throw_Harm {
+	harm := harm_of(m)
+	out := Throw_Harm {
+		damage       = u8(clamp(harm.damage + 0.5, 0, 255)),
+		volatility_q = u8(clamp(mix_volatility(m) * 255 + 0.5, 0, 255)),
+	}
+	for k in 0 ..< harm.count { // `harm_of` holds at most `MAX_STATUSES`
+		hit := harm.statuses[k]
+		out.statuses[k] = {hit.status, u8(clamp(hit.power * 255 + 0.5, 0, 255)), u8(clamp(hit.seconds * 10 + 0.5, 0, 255))}
+	}
+	return out
+}
+
+// The bit of a status in the set of them that the world reports for a player, and 0 for none: a shift of an eight bit
+// number by 255 is nothing in Odin, and that is what none, taking one from 0, comes to.
+status_bit :: proc(status: Status) -> u8 {
+	return 1 << (u8(status) - 1)
+}
+
+status_name :: proc(status: Status) -> string {
+	switch status {
+	case .None:
+		return ""
+	case .Burning:
+		return "burning"
+	case .Corroding:
+		return "corroding"
+	case .Choking:
+		return "choking"
+	case .Drowsy:
+		return "drowsy"
+	}
+	return ""
+}

@@ -112,6 +112,7 @@ local_read :: proc(h: ^Local_Host, view: ^arena.Match_View) -> bool {
 			pos = {f32(p.pos_mm[0]), f32(p.pos_mm[1]), f32(p.pos_mm[2])} * 0.001,
 			yaw = f32(p.yaw_mrad) * 0.001,
 			hp  = p.hp,
+			statuses = p.statuses,
 		}
 	}
 	view.balloon_count = int(bc)
@@ -158,8 +159,13 @@ local_send_input :: proc(h: ^Local_Host) {
 local_throw :: proc(h: ^Local_Host, player: u8, throw: arena.Throw) -> bool {
 	chamber := TvChamber{compound = throw.compound, volume_ml = throw.ml}
 	dir := arena.dir_wire(throw.dir)
+	harm := TvHarm{damage = throw.harm.damage, volatility_q = throw.harm.volatility_q}
+	for k in 0 ..< len(harm.statuses) {
+		s := throw.harm.statuses[k]
+		harm.statuses[k] = {kind = u8(s.status), power_q = s.power_q, tenths = s.tenths}
+	}
 	cmd: [64]u8
-	n := tv_encode_throw(&chamber, 1, throw.slot, u8(throw.burst.state), u8(throw.burst.kind), dir.x, dir.y, dir.z, throw.power, raw_data(cmd[:]), len(cmd))
+	n := tv_encode_throw(&chamber, 1, throw.slot, u8(throw.burst.state), u8(throw.burst.kind), &harm, dir.x, dir.y, dir.z, throw.power, raw_data(cmd[:]), len(cmd))
 	if n <= 0 {
 		return false
 	}
@@ -179,7 +185,7 @@ local_bot_tick :: proc(h: ^Local_Host) {
 		act := arena.bot_step(&b.bot, &h.curr, b.id, TICK_DT)
 		local_send(h, b.id, act.input)
 		if act.throw {
-			local_throw(h, b.id, {slot = 0, burst = chemistry.PLAIN_BURST, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = act.dir, power = act.power})
+			local_throw(h, b.id, {slot = 0, burst = chemistry.PLAIN_BURST, harm = chemistry.PLAIN_HARM, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = act.dir, power = act.power})
 		}
 	}
 }

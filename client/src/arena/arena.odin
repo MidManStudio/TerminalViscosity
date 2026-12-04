@@ -41,6 +41,7 @@ Player_View :: struct {
 	pos: Vec3, // the feet, in metres
 	yaw: f32,
 	hp:  u8, // hit points left, 0 when knocked out
+	statuses: u8, // the statuses on the player, one bit each, burning first
 }
 
 // Whether a player is knocked out: out of hit points, down until the match brings them back.
@@ -96,6 +97,7 @@ Input :: struct {
 Throw :: struct {
 	slot:     u8,
 	burst:    chemistry.Burst, // what the balloon becomes when it lands, worked out from its mixture
+	harm:     chemistry.Throw_Harm, // and what it does to a player, worked out from the same
 	compound: u16,
 	ml:       u16,
 	dir:      Vec3,
@@ -219,6 +221,7 @@ Slot :: struct {
 	compound: u16, // the compound there is most of, which is all the wire carries so far
 	ml:       u16, // and the whole volume
 	burst:    chemistry.Burst, // what the mixture becomes when the balloon lands
+	harm:     chemistry.Throw_Harm, // and what it does to a player
 	art:      u16,
 	practice: bool,
 }
@@ -239,6 +242,7 @@ slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]S
 			compound = carry.main_of(&m),
 			ml       = u16(clamp(carry.ml_of(&m) + 0.5, 1, f32(carry.BALLOON_REST_ML))),
 			burst    = chemistry.burst_of(&m),
+			harm     = chemistry.throw_harm_of(&m),
 			art      = item.art,
 		}
 	}
@@ -248,6 +252,7 @@ slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]S
 			compound = u16(chemistry.Id.Water),
 			ml       = PRACTICE_ML,
 			burst    = chemistry.PLAIN_BURST,
+			harm     = chemistry.PLAIN_HARM,
 			practice = true,
 		}
 		chemistry.mix_add(&slots[0].mix, .Water, f32(PRACTICE_ML), carry.SINK_PURITY, carry.ROOM_C)

@@ -253,13 +253,14 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	// Throwing: holding charges the throw, and letting go throws it where the player looks. A player
 	// who is knocked out cannot, and a throw that was charging is let go of without throwing.
 	down := arena_down(a)
-	if down {
+	choking := arena_statuses(a) & chemistry.status_bit(.Choking) != 0
+	if down || choking {
 		arena.thrower_cancel(&a.thrower)
 		throw_down = false
 	}
-	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down, dt); fire && !down {
+	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down, dt); fire && !down && !choking {
 		s := a.slots[a.thrower.selected]
-		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
+		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, harm = s.harm, compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
 		if !thrown {
 			arena_toast(a, "the throw was refused")
 		}
@@ -287,6 +288,15 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	a.toast_timer = max(a.toast_timer - dt, 0)
 }
 
+// The statuses on the local player, one bit each, burning first.
+arena_statuses :: proc(a: ^Arena) -> u8 {
+	if a.host == nil {
+		return 0
+	}
+	p, found := arena.view_player(arena.host_view(&a.table), arena.LOCAL_PLAYER)
+	return found ? p.statuses : 0
+}
+
 // Whether the local player is knocked out.
 arena_down :: proc(a: ^Arena) -> bool {
 	if a.host == nil {
@@ -308,7 +318,10 @@ arena_watch_health :: proc(a: ^Arena, view: ^arena.Match_View) {
 			before := a.last_hp[id]
 			if p.hp < before {
 				lost := f32(before - p.hp) / f32(arena.MAX_HEALTH)
-				if p.id == arena.LOCAL_PLAYER {
+				if p.id == arena.LOCAL_PLAYER && lost < 0.03 {
+					// A status taking a hit point at a time is a small flash and not a hit.
+					a.hurt_flash = max(a.hurt_flash, 0.12)
+				} else if p.id == arena.LOCAL_PLAYER {
 					a.hurt_flash = clamp(0.35 + lost * 2, 0, 0.9)
 				} else {
 					a.hit_marker = 1
@@ -392,7 +405,8 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_slot_button(w, h, i, a.slots[i], i == a.thrower.selected)
 	}
 	down := arena_down(a)
-	draw_throw_button(w, h, &a.thrower, &a.slots, down)
+	choking := arena_statuses(a) & chemistry.status_bit(.Choking) != 0
+	draw_throw_button(w, h, &a.thrower, &a.slots, down || choking)
 	grounded := true
 	local_hp := arena.MAX_HEALTH
 	if a.host != nil {
@@ -402,6 +416,7 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 		}
 	}
 	draw_health_bar(w, h, local_hp)
+	draw_status_line(w, h, arena_statuses(a))
 	if down {
 		draw_text_centered("knocked out", i32(w * 0.5), i32(h * 0.38), size * 3, {235, 70, 60, 255})
 		draw_text_centered("back in a moment", i32(w * 0.5), i32(h * 0.38) + size * 3 + 8, size, {40, 52, 66, 255})

@@ -8,6 +8,7 @@ package main
 import "arena"
 import "carry"
 import "chem"
+import "chemistry"
 import "core:fmt"
 import rl "vendor:raylib"
 
@@ -141,6 +142,29 @@ draw_health_bar :: proc(w, h: f32, hp: u8) {
 	text := text_in(buf[:], "%d", hp)
 	size := i32(bar.height * 0.9)
 	rl.DrawText(text, i32(bar.x + bar.width * 0.5) - rl.MeasureText(text, size) / 2, i32(bar.y) + 1, size, rl.RAYWHITE)
+}
+
+// The statuses on the local player under the health bar, in words, so that burning, choking and the others can be
+// told apart from the bar alone going down.
+draw_status_line :: proc(w, h: f32, statuses: u8) {
+	if statuses == 0 {
+		return
+	}
+	b := health_bar(w, h)
+	buf: [64]u8 // the four names together are 35 bytes
+	n := 0
+	for status in ([4]chemistry.Status{.Burning, .Corroding, .Choking, .Drowsy}) {
+		if statuses & chemistry.status_bit(status) == 0 {
+			continue
+		}
+		if n > 0 {
+			n += copy(buf[n:], ", ")
+		}
+		n += copy(buf[n:], chemistry.status_name(status))
+	}
+	text := cstring(raw_data(buf[:]))
+	size := i32(b.w * 0.9)
+	rl.DrawText(text, i32(b.x + b.z * 0.5) - rl.MeasureText(text, size) / 2, i32(b.y + b.w) + 6, size, {240, 150, 60, 255})
 }
 
 // A small red cross around the crosshair for a moment, to say that a balloon of the player's hurt someone.

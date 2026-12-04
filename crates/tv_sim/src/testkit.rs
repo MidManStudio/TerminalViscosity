@@ -78,6 +78,7 @@ pub fn scripted_commands(
             Command::Throw {
                 slot: rng.below(3) as u8,
                 burst: tv_proto::BurstClass::PLAIN,
+                harm: tv_proto::Harm::PLAIN,
                 recipe: random_recipe(rng, compounds),
                 dir,
                 power,

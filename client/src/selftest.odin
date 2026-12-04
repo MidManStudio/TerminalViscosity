@@ -36,6 +36,7 @@ selftest :: proc() -> int {
 	check(&failures, tv_sizeof_balloon_view() == size_of(TvBalloonView), "TvBalloonView size matches")
 	check(&failures, tv_sizeof_detonate_view() == size_of(TvDetonateView), "TvDetonateView size matches")
 	check(&failures, tv_sizeof_player_view() == size_of(TvPlayerView), "TvPlayerView size matches")
+	check(&failures, tv_sizeof_harm() == size_of(TvHarm), "TvHarm size matches")
 	check(&failures, tv_arena_radius_mm() == u32(arena.ARENA_RADIUS * 1000), "arena radius matches the simulation")
 	check(&failures, tv_max_health() == u32(arena.MAX_HEALTH), "starting hit points match the simulation")
 	check(&failures, tv_burst_state_count() == u32(len(chemistry.Balloon_State)), "the states of a balloon match the simulation")
@@ -49,7 +50,8 @@ selftest :: proc() -> int {
 
 	chambers := [2]TvChamber{{compound = 1, volume_ml = 100}, {compound = 2, volume_ml = 50}}
 	cmd: [64]u8
-	n := tv_encode_throw(raw_data(chambers[:]), 2, 1, 0, 0, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	plain := TvHarm{damage = 20}
+	n := tv_encode_throw(raw_data(chambers[:]), 2, 1, 0, 0, &plain, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
 	check(&failures, n > 0, "throw command encoded")
 	check(&failures, tv_world_submit(w, 1, raw_data(cmd[:]), u32(n)) == TV_OK, "command accepted")
 
@@ -229,7 +231,7 @@ selftest_arena :: proc(failures: ^int) {
 	// look direction, less two ticks of gravity.
 	arena.host_input(&host, {})
 	dir := arena.look_dir({yaw = 0, pitch = 0.3})
-	check(failures, arena.host_throw(&host, {slot = 2, compound = 4, ml = 300, dir = dir, power = 120}), "a throw is accepted")
+	check(failures, arena.host_throw(&host, {slot = 2, harm = chemistry.PLAIN_HARM, compound = 4, ml = 300, dir = dir, power = 120}), "a throw is accepted")
 	arena.host_step(&host, TICK_DT)
 	arena.host_step(&host, TICK_DT)
 	check(failures, view.balloon_count == 1, "the balloon is in the air")
@@ -249,7 +251,7 @@ selftest_arena :: proc(failures: ^int) {
 	check(failures, abs(burst.pos.x * burst.pos.x + burst.pos.z * burst.pos.z) < arena.ARENA_RADIUS * arena.ARENA_RADIUS, "inside the arena")
 
 	// A second balloon is a different balloon.
-	check(failures, arena.host_throw(&host, {slot = 0, compound = 7, ml = 100, dir = dir, power = 90}), "a second throw is accepted")
+	check(failures, arena.host_throw(&host, {slot = 0, harm = chemistry.PLAIN_HARM, compound = 7, ml = 100, dir = dir, power = 90}), "a second throw is accepted")
 	bursts, burst, _ = fly(&host, view)
 	check(failures, bursts == 1 && burst.compound == 7 && burst.balloon == flown_id + 1, "the second balloon has the next id")
 
@@ -282,7 +284,7 @@ selftest_arena :: proc(failures: ^int) {
 	check(failures, q_found && at_other_spawn && abs(q.yaw - 3.92699) < 0.001, "player 3 starts on its own spawn point, facing the middle")
 	_, mine := arena.view_player(other_view, arena.LOCAL_PLAYER)
 	check(failures, !mine && other_view.player_count == 1, "nobody else is in that match")
-	arena.host_throw(&other_host, {slot = 1, compound = 2, ml = 200, dir = {0, 1, 0}, power = 100})
+	arena.host_throw(&other_host, {slot = 1, harm = chemistry.PLAIN_HARM, compound = 2, ml = 200, dir = {0, 1, 0}, power = 100})
 	arena.host_step(&other_host, TICK_DT)
 	arena.host_step(&other_host, TICK_DT)
 	check(failures, other_view.balloon_count == 1 && other_view.balloons[0].owner == 3 && other_view.balloons[0].slot == 1, "its balloon is marked as player 3's")
@@ -306,7 +308,7 @@ selftest_arena :: proc(failures: ^int) {
 	check(failures, victim_found && victim.hp == arena.MAX_HEALTH, "players start with full hit points")
 	yaw, pitch, speed, reachable := arena.bot_aim(shooter.pos, victim.pos, {}, 0)
 	check(failures, reachable, "the other player is in reach")
-	check(failures, arena.host_throw(&target_host, {slot = 0, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = arena.look_dir({yaw = yaw, pitch = pitch}), power = u8(math.round(speed * 10))}), "the throw is accepted")
+	check(failures, arena.host_throw(&target_host, {slot = 0, harm = chemistry.PLAIN_HARM, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = arena.look_dir({yaw = yaw, pitch = pitch}), power = u8(math.round(speed * 10))}), "the throw is accepted")
 	for _ in 0 ..< 90 {
 		arena.host_step(&target_host, TICK_DT)
 	}
@@ -1024,9 +1026,10 @@ selftest_burst_class :: proc(failures: ^int) {
 	}
 	chamber := TvChamber{compound = 1, volume_ml = 100}
 	cmd: [64]u8
-	refused := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Splash), u8(chemistry.Burst_Kind.Blast_Push_Back), 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	plain := TvHarm{damage = 20}
+	refused := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Splash), u8(chemistry.Burst_Kind.Blast_Push_Back), &plain, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
 	check(failures, refused < 0, "the encoder refuses a splash with the kind of a blast")
-	n := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Gas), u8(chemistry.Burst_Kind.Gas_Smoke), 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
+	n := tv_encode_throw(&chamber, 1, 0, u8(chemistry.Balloon_State.Gas), u8(chemistry.Burst_Kind.Gas_Smoke), &plain, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd))
 	check(failures, n > 0, "a gas of smoke is encoded")
 	w := tv_world_new(9)
 	defer tv_world_free(w)
@@ -1055,4 +1058,24 @@ selftest_burst_class :: proc(failures: ^int) {
 		kinds_agree = kinds_agree && chemistry.burst_kind_state(b.kind) == b.state
 	}
 	check(failures, kinds_agree, "every compound in a balloon gets a kind of its own state")
+
+	// What a balloon does to a player: the harm of every compound goes through the encoder, and a status that
+	// does not exist does not.
+	harms_encode := true
+	for id in chemistry.Id {
+		if id == .None {
+			continue
+		}
+		m: chemistry.Mixture
+		chemistry.mix_add(&m, id, 100, 1, carry.ROOM_C)
+		throw := chemistry.throw_harm_of(&m)
+		harm := TvHarm{damage = throw.damage, volatility_q = throw.volatility_q}
+		for k in 0 ..< len(harm.statuses) {
+			harm.statuses[k] = {kind = u8(throw.statuses[k].status), power_q = throw.statuses[k].power_q, tenths = throw.statuses[k].tenths}
+		}
+		harms_encode = harms_encode && tv_encode_throw(&chamber, 1, 0, 0, 0, &harm, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd)) > 0
+	}
+	check(failures, harms_encode, "the harm of every compound in a balloon is one that the world takes")
+	bad := TvHarm{damage = 20, statuses = {0 = {kind = 9, power_q = 1, tenths = 1}}}
+	check(failures, tv_encode_throw(&chamber, 1, 0, 0, 0, &bad, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd)) < 0, "and a status that does not exist is refused")
 }

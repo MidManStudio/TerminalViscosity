@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define TV_ABI_VERSION 5u
+#define TV_ABI_VERSION 6u
 
 #define TV_OK 0
 #define TV_ERR_NULL -1
@@ -33,6 +33,16 @@ typedef struct TvChamber {
     uint16_t compound;
     uint16_t volume_ml;
 } TvChamber;
+typedef struct TvStatusHit {
+    uint8_t kind;
+    uint8_t power_q;
+    uint8_t tenths;
+} TvStatusHit;
+typedef struct TvHarm {
+    uint8_t damage;
+    uint8_t volatility_q;
+    TvStatusHit statuses[2];
+} TvHarm;
 
 /* flags is the loadout slot the balloon was thrown from. */
 typedef struct TvBalloonView {
@@ -51,7 +61,8 @@ typedef struct TvBalloonView {
 typedef struct TvPlayerView {
     uint8_t id;
     uint8_t hp;
-    uint16_t reserved;
+    uint8_t statuses;
+    uint8_t reserved;
     int32_t pos_mm[3];
     int32_t yaw_mrad;
 } TvPlayerView;
@@ -74,6 +85,7 @@ uint32_t tv_sizeof_detonate_view(void);
 uint32_t tv_sizeof_player_view(void);
 uint32_t tv_arena_radius_mm(void);
 uint32_t tv_max_health(void);
+uint32_t tv_sizeof_harm(void);
 uint32_t tv_burst_state_count(void);
 uint32_t tv_burst_kind_count(void);
 
@@ -81,8 +93,8 @@ TvWorld *tv_world_new(uint64_t seed);
 void tv_world_free(TvWorld *w);
 
 int32_t tv_encode_throw(const TvChamber *chambers, uint32_t n, uint8_t slot, uint8_t state,
-                        uint8_t kind, int16_t dx, int16_t dy, int16_t dz, uint8_t power,
-                        uint8_t *out, uint32_t cap);
+                        uint8_t kind, const TvHarm *harm, int16_t dx, int16_t dy, int16_t dz,
+                        uint8_t power, uint8_t *out, uint32_t cap);
 int32_t tv_encode_input(int8_t forward, int8_t strafe, int32_t yaw_mrad, uint8_t buttons,
                         uint8_t *out, uint32_t cap);
 int32_t tv_world_join(TvWorld *w, uint8_t player);

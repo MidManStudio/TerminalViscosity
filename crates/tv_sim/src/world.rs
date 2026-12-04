@@ -10,7 +10,8 @@ use crate::balloon::{dominant_compound, impact_outcome, total_volume_ml, validat
 use crate::chem::ChemBackend;
 use crate::rng::SplitMix64;
 use tv_proto::wire::{
-    q_to_yaw, BalloonState, BurstClass, Command, Event, PlayerId, PlayerState, Snapshot,
+    q_to_yaw, status_bit, BalloonState, BurstClass, Command, Event, Harm, PlayerId, PlayerState,
+    Snapshot, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY,
 };
 use tv_proto::{
     BalloonId, Recipe, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH, MAX_PLAYERS,
@@ -47,6 +48,13 @@ pub const DAMAGE_BASE_HP: f32 = 20.0;
 /// the worst balloon takes off a full set of hit points. Volatility is 0 until compounds
 /// are shared with the server, so for now nothing adds it.
 pub const DAMAGE_VOLATILE_HP: f32 = 80.0;
+/// Hit points per second that a burning or a corroding status takes off at full power. A first guess:
+/// the worst status, sulfuric acid at 0.6 for 6 seconds, takes off 36.
+pub const STATUS_DRAIN_HP_PER_S: f32 = 10.0;
+/// The state of a balloon that has turned to gas, as the wire counts it.
+const GAS_STATE: u8 = 2;
+/// How much of the walking speed a drowsy status at full power takes away: half. A first guess.
+pub const DROWSY_SLOW: f32 = 0.5;
 /// Ticks a knocked-out player stays down before coming back at their spawn point with
 /// full hit points: three seconds. A first guess.
 pub const RESPAWN_TICKS: u16 = 180;
@@ -74,8 +82,10 @@ struct Balloon {
     id: BalloonId,
     owner: PlayerId,
     slot: u8,
-    /// What it becomes when it lands, as its thrower said. Carried to the burst and not read.
+    /// What it becomes when it lands, as its thrower said. Carried to the burst. Only whether it is a gas is read.
     burst: BurstClass,
+    /// What it does to a player it bursts on, as its thrower said.
+    harm: Harm,
     recipe: Recipe,
     pos: [f32; 3],
     vel: [f32; 3],
@@ -100,6 +110,78 @@ struct Player {
     hp: u8,
     /// Ticks left before a knocked-out player returns, 0 while standing.
     down: u16,
+    /// The statuses on the player, one place for each kind of status.
+    status: [StatusState; 4],
+    /// Hit points taken off by statuses that are not a whole one yet. It is not cleared when the player is knocked out:
+    /// a part of a hit point that is left over is of no account.
+    drain: f32,
+}
+
+/// A status on a player: how strong, from 0 to 255, and the ticks that it has left. No ticks left is no status.
+#[derive(Debug, Clone, Copy, Default)]
+struct StatusState {
+    power_q: u8,
+    left: u16,
+}
+
+impl Player {
+    /// The strength of a kind of status on the player, from 0 to 1, and 0 when it is not on them: a status that has
+    /// run out has no strength left.
+    fn status_power(&self, kind: u8) -> f32 {
+        self.status[(kind - STATUS_BURNING) as usize].power_q as f32 / 255.0
+    }
+
+    /// The statuses on the player, one bit each.
+    fn status_bits(&self) -> u8 {
+        let mut bits = 0;
+        for kind in STATUS_BURNING..=STATUS_DROWSY {
+            if self.status_power(kind) > 0.0 {
+                bits |= status_bit(kind);
+            }
+        }
+        bits
+    }
+
+    /// Puts a status on the player. One that is on them already becomes the stronger of the two and lasts the longer.
+    fn add_status(&mut self, kind: u8, power_q: u8, ticks: u16) {
+        let s = &mut self.status[(kind - STATUS_BURNING) as usize];
+        s.power_q = s.power_q.max(power_q);
+        s.left = s.left.max(ticks);
+    }
+
+    /// One tick of what is on the player: burning and corroding take hit points off, a second at a time, and each
+    /// status runs down. A status that takes the last hit point knocks the player out. A player who is knocked out has
+    /// no status, because none is put on one who is.
+    fn tick_status(&mut self) {
+        let was_up = self.hp > 0;
+        let power = self.status_power(STATUS_BURNING) + self.status_power(STATUS_CORRODING);
+        self.drain += power * STATUS_DRAIN_HP_PER_S * DT;
+        let whole = self.drain.floor();
+        if whole >= 1.0 {
+            self.drain -= whole;
+            self.hp = self.hp.saturating_sub(whole.min(255.0) as u8);
+        }
+        for s in &mut self.status {
+            s.left = s.left.saturating_sub(1);
+            if s.left == 0 {
+                s.power_q = 0;
+            }
+        }
+        if was_up && self.hp == 0 {
+            self.down = RESPAWN_TICKS;
+            self.status = [StatusState::default(); 4];
+        }
+    }
+}
+
+/// A throw, as the world takes it from a command.
+struct Throw<'a> {
+    slot: u8,
+    burst: BurstClass,
+    harm: Harm,
+    recipe: &'a Recipe,
+    dir: [i16; 3],
+    power: u8,
 }
 
 /// Authoritative simulation state, generic over the chemistry backend.
@@ -192,10 +274,21 @@ impl<C: ChemBackend> World<C> {
                 Command::Throw {
                     slot,
                     burst,
+                    harm,
                     recipe,
                     dir,
                     power,
-                } => self.throw(*player, *slot, *burst, recipe, *dir, *power),
+                } => self.throw(
+                    *player,
+                    Throw {
+                        slot: *slot,
+                        burst: *burst,
+                        harm: *harm,
+                        recipe,
+                        dir: *dir,
+                        power: *power,
+                    },
+                ),
                 Command::Input {
                     forward,
                     strafe,
@@ -238,6 +331,8 @@ impl<C: ChemBackend> World<C> {
                 quiet: INPUT_TIMEOUT_TICKS,
                 hp: MAX_HEALTH,
                 down: 0,
+                status: [StatusState::default(); 4],
+                drain: 0.0,
             });
         }
         true
@@ -265,6 +360,7 @@ impl<C: ChemBackend> World<C> {
                     p.hp = MAX_HEALTH;
                 }
             }
+            p.tick_status();
             if p.buttons & BUTTON_JUMP != 0 && p.y <= 0.0 {
                 p.vy = JUMP_SPEED_MS;
             }
@@ -288,8 +384,9 @@ impl<C: ChemBackend> World<C> {
             let wish = [right[0] * s + ahead[0] * f, right[1] * s + ahead[1] * f];
             let len = (wish[0] * wish[0] + wish[1] * wish[1]).sqrt();
             let scale = if len > 1.0 { 1.0 / len } else { 1.0 };
-            p.pos[0] += wish[0] * scale * WALK_SPEED_MS * DT;
-            p.pos[1] += wish[1] * scale * WALK_SPEED_MS * DT;
+            let speed = WALK_SPEED_MS * (1.0 - DROWSY_SLOW * p.status_power(STATUS_DROWSY));
+            p.pos[0] += wish[0] * scale * speed * DT;
+            p.pos[1] += wish[1] * scale * speed * DT;
             let limit = ARENA_RADIUS_M - PLAYER_RADIUS_M;
             let dist = (p.pos[0] * p.pos[0] + p.pos[1] * p.pos[1]).sqrt();
             if dist > limit {
@@ -299,21 +396,22 @@ impl<C: ChemBackend> World<C> {
         }
     }
 
-    fn throw(
-        &mut self,
-        owner: PlayerId,
-        slot: u8,
-        burst: BurstClass,
-        recipe: &Recipe,
-        dir: [i16; 3],
-        power: u8,
-    ) {
+    fn throw(&mut self, owner: PlayerId, t: Throw) {
+        let Throw {
+            slot,
+            burst,
+            harm,
+            recipe,
+            dir,
+            power,
+        } = t;
         let len = {
             let [x, y, z] = dir.map(|d| d as f32);
             (x * x + y * y + z * z).sqrt()
         };
         if validate_recipe(recipe).is_err()
             || !burst.is_valid()
+            || !harm.is_valid()
             || len == 0.0
             || self.balloons.len() >= MAX_BALLOONS_PER_SNAPSHOT
         {
@@ -324,7 +422,8 @@ impl<C: ChemBackend> World<C> {
             self.rejected += 1;
             return;
         };
-        if thrower.hp == 0 {
+        // A knocked-out player cannot throw, and neither can one who is choking.
+        if thrower.hp == 0 || thrower.status_power(STATUS_CHOKING) > 0.0 {
             self.rejected += 1;
             return;
         }
@@ -337,6 +436,7 @@ impl<C: ChemBackend> World<C> {
             owner,
             slot,
             burst,
+            harm,
             recipe: recipe.clone(),
             pos: [
                 thrower.pos[0] + aim[0] * THROW_REACH_M,
@@ -380,7 +480,11 @@ impl<C: ChemBackend> World<C> {
                 b.pos[2] *= ARENA_RADIUS_M / dist;
             }
             let outcome = impact_outcome(&b.recipe, chem);
-            let volatility = outcome.volatility.clamp(0.0, 1.0);
+            // The volatility is the larger of what the world works out and what the thrower said.
+            let volatility = outcome
+                .volatility
+                .max(b.harm.volatility_q as f32 / 255.0)
+                .clamp(0.0, 1.0);
             // Placeholder area-of-effect rule: base radius plus volume scaled by volatility.
             let radius = 500.0 + total_volume_ml(&b.recipe) as f32 * (1.0 + 4.0 * volatility);
             let height = if hit_wall || hit_player {
@@ -392,7 +496,12 @@ impl<C: ChemBackend> World<C> {
             // the burst, down to nothing at the edge of its radius.
             let at = [b.pos[0], height, b.pos[2]];
             let reach = radius / 1000.0;
-            let most = DAMAGE_BASE_HP + DAMAGE_VOLATILE_HP * volatility;
+            // A gas takes off no hit points at the burst: what it does is its statuses.
+            let most = if b.burst.state == GAS_STATE {
+                0.0
+            } else {
+                b.harm.damage as f32 + DAMAGE_VOLATILE_HP * volatility
+            };
             for (id, slot) in players.iter_mut().enumerate() {
                 let Some(p) = slot else {
                     continue;
@@ -408,6 +517,15 @@ impl<C: ChemBackend> World<C> {
                 p.hp = p.hp.saturating_sub(dealt);
                 if p.hp == 0 {
                     p.down = RESPAWN_TICKS;
+                    p.status = [StatusState::default(); 4];
+                } else {
+                    // Whoever is in reach has the statuses put on them, at full strength.
+                    for hit in b.harm.statuses {
+                        if hit.kind != 0 && hit.tenths > 0 {
+                            let ticks = hit.tenths as u16 * (TICK_HZ as u16) / 10;
+                            p.add_status(hit.kind, hit.power_q, ticks);
+                        }
+                    }
                 }
             }
             events.push(Event::Detonate {
@@ -441,6 +559,7 @@ impl<C: ChemBackend> World<C> {
                         pos_mm: [mm(p.pos[0]), mm(p.y), mm(p.pos[1])],
                         yaw_q: p.yaw_q,
                         hp: p.hp,
+                        statuses: p.status_bits(),
                     })
                 })
                 .collect(),
@@ -477,6 +596,11 @@ impl<C: ChemBackend> World<C> {
                 h.u64(p.buttons as u64);
                 h.u64(p.hp as u64);
                 h.u64(p.down as u64);
+                for s in p.status {
+                    h.u64(s.power_q as u64);
+                    h.u64(s.left as u64);
+                }
+                h.u64(p.drain.to_bits() as u64);
                 // The height is hashed and the speed is not: in a jump, with one jump speed and one
                 // gravity, the one follows from the other.
                 h.u64(p.y.to_bits() as u64);

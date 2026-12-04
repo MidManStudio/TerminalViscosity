@@ -9,8 +9,9 @@ use tv_proto::wire::{
     Snapshot, BALLOON_STATE_BYTES, PLAYER_STATE_BYTES, SNAPSHOT_HEADER_BYTES,
 };
 use tv_proto::{
-    q_to_yaw, yaw_to_q, BurstClass, DecodeError, BURST_KINDS, BURST_KIND_FIRST, BURST_STATES,
-    BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS, MAX_PAYLOAD_BYTES, MAX_PLAYERS,
+    q_to_yaw, status_bit, yaw_to_q, BurstClass, DecodeError, Harm, StatusHit, BURST_KINDS,
+    BURST_KIND_FIRST, BURST_STATES, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS,
+    MAX_PAYLOAD_BYTES, MAX_PLAYERS,
 };
 
 fn recipe(n: usize) -> Recipe {
@@ -41,6 +42,7 @@ fn player(i: u8) -> PlayerState {
         pos_mm: [i as i32 * 1500, 0, -(i as i32) * 900 - 12_345],
         yaw_q: (i as u16).wrapping_mul(8191),
         hp: i,
+        statuses: i % 16,
     }
 }
 
@@ -57,6 +59,7 @@ fn command_roundtrip() {
     let cmd = Command::Throw {
         slot: 2,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: recipe(3),
         dir: [100, -200, 300],
         power: 200,
@@ -180,6 +183,7 @@ fn every_truncation_fails_without_panicking() {
     let cmd = Command::Throw {
         slot: 1,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: recipe(MAX_CHAMBERS),
         dir: [1, 2, 3],
         power: 9,
@@ -218,6 +222,7 @@ fn trailing_bytes_are_rejected() {
     let mut bytes = Command::Throw {
         slot: 0,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: recipe(1),
         dir: [0; 3],
         power: 1,
@@ -244,11 +249,26 @@ fn bad_tags_and_counts_are_rejected() {
             max: MAX_PLAYERS
         })
     );
-    // zero chambers (after the tag come the slot, the state and the kind)
-    assert!(Command::decode(&[0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
+    // After the tag come the slot, the state and the kind, the harm (8 bytes), and then the count of chambers.
+    let throw = Command::Throw {
+        slot: 0,
+        burst: BurstClass::PLAIN,
+        harm: Harm::PLAIN,
+        recipe: recipe(1),
+        dir: [0, 1, 0],
+        power: 1,
+    }
+    .encode();
+    assert!(Command::decode(&throw).is_ok());
+    // zero chambers
+    let mut none = throw.clone();
+    none[12] = 0;
+    assert!(Command::decode(&none).is_err());
     // five chambers
+    let mut five = throw.clone();
+    five[12] = 5;
     assert!(matches!(
-        Command::decode(&[0x10, 0, 0, 0, 5]),
+        Command::decode(&five),
         Err(DecodeError::TooMany { .. })
     ));
 }
@@ -281,6 +301,7 @@ fn what_a_balloon_becomes_goes_with_the_throw_and_comes_back_in_the_burst() {
     let cmd = Command::Throw {
         slot: 1,
         burst: BurstClass { state: 2, kind: 12 },
+        harm: tv_proto::Harm::PLAIN,
         recipe: recipe(2),
         dir: [1, 2, 3],
         power: 90,
@@ -334,6 +355,7 @@ fn a_throw_or_a_burst_with_a_state_and_kind_that_do_not_go_together_is_refused()
     let good = Command::Throw {
         slot: 0,
         burst: BurstClass { state: 1, kind: 5 },
+        harm: tv_proto::Harm::PLAIN,
         recipe: recipe(1),
         dir: [0, 1, 0],
         power: 1,
@@ -375,5 +397,108 @@ fn a_throw_or_a_burst_with_a_state_and_kind_that_do_not_go_together_is_refused()
         bad[at] = state;
         bad[at + 1] = kind;
         assert!(decode_events(&bad).is_err(), "state {state} kind {kind}");
+    }
+}
+
+#[test]
+fn what_a_balloon_does_goes_with_the_throw_after_what_it_becomes() {
+    let harm = Harm {
+        damage: 45,
+        volatility_q: 204,
+        statuses: [
+            StatusHit {
+                kind: 4,
+                power_q: 153,
+                tenths: 60,
+            },
+            StatusHit {
+                kind: 1,
+                power_q: 77,
+                tenths: 30,
+            },
+        ],
+    };
+    let cmd = Command::Throw {
+        slot: 1,
+        burst: BurstClass { state: 1, kind: 6 },
+        harm,
+        recipe: recipe(2),
+        dir: [1, 2, 3],
+        power: 90,
+    };
+    let bytes = cmd.encode();
+    assert_eq!(Command::decode(&bytes), Ok(cmd));
+    // The tag, the slot, the state and the kind, then the damage, the volatility and the two statuses.
+    assert_eq!(
+        &bytes[..12],
+        &[0x10, 1, 1, 6, 45, 204, 4, 153, 60, 1, 77, 30]
+    );
+    assert_eq!(Harm::PLAIN.damage, 20);
+    assert!(Harm::PLAIN.is_valid());
+}
+
+#[test]
+fn a_status_that_does_not_exist_is_refused_in_either_place() {
+    let good = Command::Throw {
+        slot: 0,
+        burst: BurstClass::PLAIN,
+        harm: Harm::PLAIN,
+        recipe: recipe(1),
+        dir: [0, 1, 0],
+        power: 1,
+    }
+    .encode();
+    // The kinds of the two places are the 7th and the 10th byte.
+    for at in [6usize, 9] {
+        for kind in [4u8, 5, 6, 200, 255] {
+            let mut bytes = good.clone();
+            bytes[at] = kind;
+            let got = Command::decode(&bytes);
+            if kind < 5 {
+                assert!(got.is_ok(), "kind {kind} at {at}");
+            } else {
+                assert_eq!(
+                    got,
+                    Err(DecodeError::BadValue("status kind")),
+                    "kind {kind} at {at}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_status_has_a_bit_and_none_has_none() {
+    assert_eq!(status_bit(0), 0);
+    assert_eq!(status_bit(1), 1);
+    assert_eq!(status_bit(2), 2);
+    assert_eq!(status_bit(3), 4);
+    assert_eq!(status_bit(4), 8);
+    assert_eq!(status_bit(5), 0);
+    assert_eq!(status_bit(255), 0);
+}
+
+#[test]
+fn a_snapshot_carries_the_statuses_and_refuses_bits_that_are_no_status() {
+    let mut p = player(2);
+    p.statuses = 0b1010;
+    let snap = Snapshot {
+        tick: 1,
+        players: vec![p],
+        balloons: vec![],
+    };
+    let bytes = snap.encode().unwrap();
+    assert_eq!(Snapshot::decode(&bytes), Ok(snap.clone()));
+    // The header is 7 bytes, and then id, position, heading and hit points, and the statuses.
+    assert_eq!(bytes[7 + 16], 0b1010);
+    assert_eq!(PLAYER_STATE_BYTES, 17);
+    for bits in 0..=255u8 {
+        let mut bad = bytes.clone();
+        bad[7 + 16] = bits;
+        assert_eq!(
+            Snapshot::decode(&bad).is_ok(),
+            bits <= 0b1111,
+            "bits {bits}"
+        );
     }
 }

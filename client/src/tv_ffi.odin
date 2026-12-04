@@ -8,7 +8,7 @@ package main
 // Bindings for crates/tv_ffi/include/tv.h. Keep the two in step, and bump
 // TV_ABI_VERSION on both sides together.
 
-TV_ABI_VERSION :: 5
+TV_ABI_VERSION :: 6
 
 // The bit of the buttons byte of an input for the jump button, tv_proto::BUTTON_JUMP.
 TV_BUTTON_JUMP :: u8(1)
@@ -62,10 +62,21 @@ TvBalloonView :: struct {
 // `yaw_mrad` is the heading in thousandths of a radian, from 0 up to a full turn. Zero
 // faces -z and a quarter turn faces +x, which is how the lab's player turns too. `hp` is
 // the hit points left, from tv_max_health() down to 0, which is knocked out.
+TvStatusHit :: struct {
+	kind:    u8, // 0 none, 1 burning, 2 corroding, 3 choking, 4 drowsy
+	power_q: u8,
+	tenths:  u8,
+}
+TvHarm :: struct {
+	damage:       u8,
+	volatility_q: u8,
+	statuses:     [2]TvStatusHit,
+}
 TvPlayerView :: struct {
 	id:       u8,
 	hp:       u8,
-	reserved: u16,
+	statuses: u8, // one bit for each status on the player, burning first
+	reserved: u8,
 	pos_mm:   [3]i32,
 	yaw_mrad: i32,
 }
@@ -90,6 +101,7 @@ TvDetonateView :: struct {
 foreign tv {
 	tv_abi_version :: proc() -> u32 ---
 	tv_sizeof_chamber :: proc() -> u32 ---
+	tv_sizeof_harm :: proc() -> u32 ---
 	tv_sizeof_balloon_view :: proc() -> u32 ---
 	tv_sizeof_detonate_view :: proc() -> u32 ---
 	tv_sizeof_player_view :: proc() -> u32 ---
@@ -101,7 +113,7 @@ foreign tv {
 	tv_world_new :: proc(seed: u64) -> ^TvWorld ---
 	tv_world_free :: proc(w: ^TvWorld) ---
 
-	tv_encode_throw :: proc(chambers: [^]TvChamber, n: u32, slot, state, kind: u8, dx, dy, dz: i16, power: u8, out: [^]u8, cap: u32) -> i32 ---
+	tv_encode_throw :: proc(chambers: [^]TvChamber, n: u32, slot, state, kind: u8, harm: ^TvHarm, dx, dy, dz: i16, power: u8, out: [^]u8, cap: u32) -> i32 ---
 	tv_encode_input :: proc(forward, strafe: i8, yaw_mrad: i32, buttons: u8, out: [^]u8, cap: u32) -> i32 ---
 	tv_world_join :: proc(w: ^TvWorld, player: u8) -> i32 ---
 	tv_world_submit :: proc(w: ^TvWorld, player: u8, bytes: [^]u8, len: u32) -> i32 ---

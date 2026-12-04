@@ -30,7 +30,7 @@ const TAG_EVENT_LIST: u8 = 0x21;
 /// Bytes one balloon occupies inside a snapshot.
 pub const BALLOON_STATE_BYTES: usize = 24;
 /// Bytes one player occupies inside a snapshot.
-pub const PLAYER_STATE_BYTES: usize = 16;
+pub const PLAYER_STATE_BYTES: usize = 17;
 /// Bytes of snapshot header (tag, tick, player count, balloon count).
 pub const SNAPSHOT_HEADER_BYTES: usize = 7;
 
@@ -55,7 +55,8 @@ pub const BURST_KINDS: u8 = 15;
 pub const BURST_KIND_FIRST: [u8; BURST_STATES as usize] = [0, 5, 9];
 
 /// What a balloon will do when it lands, as the thrower's client worked it out from the mixture in it: a state and
-/// one of the kinds of that state. The simulation carries it to the burst and does not read it yet.
+/// one of the kinds of that state. The simulation reads only whether it is a gas, which takes no hit
+/// points off at the burst, and carries the rest to the burst event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BurstClass {
     /// 0 splash, 1 explode, 2 gas.
@@ -96,6 +97,105 @@ impl BurstClass {
             return Err(DecodeError::BadValue("burst class"));
         }
         Ok(class)
+    }
+}
+
+/// Kinds of status, as they go on the wire. 0 is no status, and fills an unused place.
+pub const STATUS_NONE: u8 = 0;
+/// Drains hit points while it lasts.
+pub const STATUS_BURNING: u8 = 1;
+/// Drains hit points while it lasts.
+pub const STATUS_CORRODING: u8 = 2;
+/// Stops the player throwing while it lasts.
+pub const STATUS_CHOKING: u8 = 3;
+/// Slows the player's walk while it lasts.
+pub const STATUS_DROWSY: u8 = 4;
+/// How many kinds of status there are, counting none.
+pub const STATUS_KINDS: u8 = 5;
+/// Most statuses one balloon carries.
+pub const MAX_STATUSES: usize = 2;
+
+/// The bit of a kind of status in the set of them that a snapshot carries for a player: burning is the first bit and
+/// drowsy the fourth. No status has a bit.
+pub fn status_bit(kind: u8) -> u8 {
+    if (STATUS_BURNING..STATUS_KINDS).contains(&kind) {
+        1 << (kind - STATUS_BURNING)
+    } else {
+        0
+    }
+}
+
+/// A status that a balloon puts on a player it bursts on, as the thrower's client worked it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StatusHit {
+    /// Which status, one of the `STATUS_` kinds. 0 means this place is not used.
+    pub kind: u8,
+    /// How strong, from 0 to 255 for 0 to 1.
+    pub power_q: u8,
+    /// How long it lasts, in tenths of a second.
+    pub tenths: u8,
+}
+
+/// What a balloon does to a player it bursts on, as the thrower's client worked it out from the mixture in it:
+/// the hit points it takes off at a point blank, how volatile it is, and up to [`MAX_STATUSES`] statuses. The
+/// simulation has no table of the compounds, and does what a throw says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Harm {
+    /// Hit points taken off at a point blank, before volatility adds to it.
+    pub damage: u8,
+    /// 0 to 255 for 0 to 1, which adds to the damage and to the reach of the burst.
+    pub volatility_q: u8,
+    /// The statuses, in the places that are used.
+    pub statuses: [StatusHit; MAX_STATUSES],
+}
+
+impl Harm {
+    /// What a balloon of water does: 20 hit points, which is the simulation's `DAMAGE_BASE_HP`, and nothing else.
+    pub const PLAIN: Harm = Harm {
+        damage: 20,
+        volatility_q: 0,
+        statuses: [StatusHit {
+            kind: 0,
+            power_q: 0,
+            tenths: 0,
+        }; MAX_STATUSES],
+    };
+
+    /// Whether every status is one of the kinds there are.
+    pub fn is_valid(&self) -> bool {
+        self.statuses.iter().all(|s| s.kind < STATUS_KINDS)
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.u8(self.damage);
+        w.u8(self.volatility_q);
+        for s in &self.statuses {
+            w.u8(s.kind);
+            w.u8(s.power_q);
+            w.u8(s.tenths);
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let damage = r.u8()?;
+        let volatility_q = r.u8()?;
+        let mut statuses = [StatusHit::default(); MAX_STATUSES];
+        for s in &mut statuses {
+            *s = StatusHit {
+                kind: r.u8()?,
+                power_q: r.u8()?,
+                tenths: r.u8()?,
+            };
+        }
+        let harm = Harm {
+            damage,
+            volatility_q,
+            statuses,
+        };
+        if !harm.is_valid() {
+            return Err(DecodeError::BadValue("status kind"));
+        }
+        Ok(harm)
     }
 }
 
@@ -156,6 +256,8 @@ pub enum Command {
         slot: u8,
         /// What the balloon becomes when it lands, as the thrower worked it out from its whole mixture.
         burst: BurstClass,
+        /// What it does to a player it bursts on, as the thrower worked it out from its whole mixture.
+        harm: Harm,
         /// Contents of the balloon.
         recipe: Recipe,
         /// Aim direction, not required to be normalized.
@@ -186,6 +288,7 @@ impl Command {
             Command::Throw {
                 slot,
                 burst,
+                harm,
                 recipe,
                 dir,
                 power,
@@ -193,6 +296,7 @@ impl Command {
                 w.u8(TAG_CMD_THROW);
                 w.u8(*slot);
                 burst.write(&mut w);
+                harm.write(&mut w);
                 recipe.write(&mut w);
                 for d in dir {
                     w.i16(*d);
@@ -222,12 +326,14 @@ impl Command {
             TAG_CMD_THROW => {
                 let slot = r.u8()?;
                 let burst = BurstClass::read(&mut r)?;
+                let harm = Harm::read(&mut r)?;
                 let recipe = Recipe::read(&mut r)?;
                 let dir = [r.i16()?, r.i16()?, r.i16()?];
                 let power = r.u8()?;
                 Command::Throw {
                     slot,
                     burst,
+                    harm,
                     recipe,
                     dir,
                     power,
@@ -370,6 +476,8 @@ pub struct PlayerState {
     pub yaw_q: u16,
     /// Hit points left, from [`crate::MAX_HEALTH`] down to 0. A player at 0 is knocked out.
     pub hp: u8,
+    /// The statuses on the player, one bit each, see [`status_bit`].
+    pub statuses: u8,
 }
 
 /// Authoritative world state sent at the snapshot rate.
@@ -414,6 +522,7 @@ impl Snapshot {
             }
             w.u16(p.yaw_q);
             w.u8(p.hp);
+            w.u8(p.statuses);
         }
         for b in &self.balloons {
             w.u16(b.id);
@@ -459,6 +568,13 @@ impl Snapshot {
                 pos_mm: [r.i32()?, r.i32()?, r.i32()?],
                 yaw_q: r.u16()?,
                 hp: r.u8()?,
+                statuses: {
+                    let bits = r.u8()?;
+                    if bits > 0b1111 {
+                        return Err(DecodeError::BadValue("player statuses"));
+                    }
+                    bits
+                },
             });
         }
         let mut balloons = Vec::with_capacity(n);

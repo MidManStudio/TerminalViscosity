@@ -28,6 +28,7 @@ fn encode_lob(power: u8) -> Vec<u8> {
             1,
             0,
             0,
+            &plain_harm(),
             0,
             1000,
             0,
@@ -95,6 +96,13 @@ fn full_cycle_through_the_c_abi() {
     assert_eq!(dets[0].pos_mm[1], 0);
     // SAFETY: `w` was created above and is freed exactly once.
     unsafe { tv_world_free(w) };
+}
+
+fn plain_harm() -> TvHarm {
+    TvHarm {
+        damage: 20,
+        ..Default::default()
+    }
 }
 
 fn encode_input(forward: i8, strafe: i8, yaw_mrad: i32, buttons: u8) -> Vec<u8> {
@@ -313,6 +321,7 @@ fn null_pointers_and_bad_input_return_errors() {
                 0,
                 0,
                 0,
+                &plain_harm(),
                 0,
                 1,
                 0,
@@ -324,7 +333,20 @@ fn null_pointers_and_bad_input_return_errors() {
         );
         let ch = [TvChamber::default(); 5];
         assert_eq!(
-            tv_encode_throw(ch.as_ptr(), 5, 0, 0, 0, 0, 1, 0, 1, tiny.as_mut_ptr(), 2),
+            tv_encode_throw(
+                ch.as_ptr(),
+                5,
+                0,
+                0,
+                0,
+                &plain_harm(),
+                0,
+                1,
+                0,
+                1,
+                tiny.as_mut_ptr(),
+                2
+            ),
             TV_ERR_ARG
         );
         tv_world_free(w);
@@ -437,6 +459,7 @@ fn encode_throw_at(dx: i16, dy: i16, dz: i16, power: u8) -> Vec<u8> {
             0,
             0,
             0,
+            &plain_harm(),
             dx,
             dy,
             dz,
@@ -526,6 +549,7 @@ fn encode_throw_class(state: u8, kind: u8) -> i32 {
             0,
             state,
             kind,
+            &plain_harm(),
             0,
             1000,
             0,
@@ -568,7 +592,20 @@ fn what_a_balloon_becomes_comes_back_in_the_burst_view() {
             compound: 1,
             volume_ml: 100,
         };
-        tv_encode_throw(&chamber, 1, 0, 2, 13, 0, 1000, 0, 100, cmd.as_mut_ptr(), 64)
+        tv_encode_throw(
+            &chamber,
+            1,
+            0,
+            2,
+            13,
+            &plain_harm(),
+            0,
+            1000,
+            0,
+            100,
+            cmd.as_mut_ptr(),
+            64,
+        )
     };
     assert!(n > 0);
     // SAFETY: `w` is live and `cmd` holds `n` valid bytes.
@@ -608,4 +645,163 @@ fn the_client_can_ask_how_many_states_and_kinds_there_are() {
     assert!(header.contains("uint32_t tv_burst_state_count(void);"));
     assert!(header.contains("uint32_t tv_burst_kind_count(void);"));
     assert!(header.contains("uint8_t state;\n    uint8_t kind;\n    uint8_t reserved;"));
+}
+
+fn encode_throw_harm(harm: TvHarm, dx: i16, dy: i16, dz: i16, power: u8) -> Vec<u8> {
+    let chamber = TvChamber {
+        compound: 1,
+        volume_ml: 100,
+    };
+    let mut buf = vec![0u8; 64];
+    // SAFETY: `chamber` and `harm` are one element each and `buf` has 64 writable bytes.
+    let n = unsafe {
+        tv_encode_throw(
+            &chamber,
+            1,
+            0,
+            0,
+            0,
+            &harm,
+            dx,
+            dy,
+            dz,
+            power,
+            buf.as_mut_ptr(),
+            64,
+        )
+    };
+    assert!(n > 0);
+    buf.truncate(n as usize);
+    buf
+}
+
+#[test]
+fn the_harm_of_a_balloon_reaches_the_player_it_hits_as_hit_points_and_a_status() {
+    let w = tv_world_new(1);
+    let walk_0 = encode_walk(127, 0, 0);
+    let walk_4 = encode_walk(127, 0, 3142);
+    for _ in 0..240 {
+        // SAFETY: `w` is live and both commands are valid slices.
+        unsafe {
+            assert_eq!(
+                tv_world_submit(w, 0, walk_0.as_ptr(), walk_0.len() as u32),
+                TV_OK
+            );
+            assert_eq!(
+                tv_world_submit(w, 4, walk_4.as_ptr(), walk_4.len() as u32),
+                TV_OK
+            );
+            tv_world_step(w);
+        }
+    }
+    let harm = TvHarm {
+        damage: 45,
+        volatility_q: 0,
+        statuses: [
+            TvStatusHit {
+                kind: 1,
+                power_q: 255,
+                tenths: 30,
+            },
+            TvStatusHit::default(),
+        ],
+    };
+    let toss = encode_throw_harm(harm, 0, 0, -1000, 60);
+    // SAFETY: `w` is live and `toss` is a valid slice.
+    unsafe {
+        assert_eq!(
+            tv_world_submit(w, 0, toss.as_ptr(), toss.len() as u32),
+            TV_OK
+        );
+    }
+    for _ in 0..60 {
+        // SAFETY: `w` is live.
+        unsafe { tv_world_step(w) };
+    }
+    let people = players_of(w);
+    let victim = people.iter().find(|p| p.id == 4).unwrap();
+    let thrower = people.iter().find(|p| p.id == 0).unwrap();
+    // 45 off at the burst, and then burning at ten a second for up to three seconds, which is 30 at the most.
+    assert!(
+        victim.hp < 55 && victim.hp >= 25,
+        "45 off at the burst and some burning since: {}",
+        victim.hp
+    );
+    assert_eq!(victim.statuses, 1, "burning is the first bit");
+    assert_eq!((thrower.hp, thrower.statuses), (100, 0));
+    assert_eq!(victim.reserved, 0);
+    // SAFETY: `w` was created above and is freed exactly once.
+    unsafe { tv_world_free(w) };
+}
+
+#[test]
+fn the_encoder_refuses_a_status_that_does_not_exist_and_a_missing_harm() {
+    let chamber = TvChamber {
+        compound: 1,
+        volume_ml: 100,
+    };
+    let mut buf = vec![0u8; 64];
+    for kind in [5u8, 6, 255] {
+        let harm = TvHarm {
+            damage: 20,
+            volatility_q: 0,
+            statuses: [
+                TvStatusHit {
+                    kind,
+                    power_q: 1,
+                    tenths: 1,
+                },
+                TvStatusHit::default(),
+            ],
+        };
+        // SAFETY: `chamber` and `harm` are one element each and `buf` has 64 writable bytes.
+        let n = unsafe {
+            tv_encode_throw(
+                &chamber,
+                1,
+                0,
+                0,
+                0,
+                &harm,
+                0,
+                1000,
+                0,
+                100,
+                buf.as_mut_ptr(),
+                64,
+            )
+        };
+        assert_eq!(n, TV_ERR_ARG, "kind {kind}");
+    }
+    // SAFETY: `chamber` is one element and `buf` has 64 writable bytes; the null is the case under test.
+    let n = unsafe {
+        tv_encode_throw(
+            &chamber,
+            1,
+            0,
+            0,
+            0,
+            std::ptr::null(),
+            0,
+            1000,
+            0,
+            100,
+            buf.as_mut_ptr(),
+            64,
+        )
+    };
+    assert_eq!(n, TV_ERR_NULL);
+}
+
+#[test]
+fn the_structs_of_harm_have_the_sizes_the_header_says() {
+    assert_eq!(std::mem::size_of::<TvStatusHit>(), 3);
+    assert_eq!(std::mem::size_of::<TvHarm>(), 8);
+    assert_eq!(tv_sizeof_harm(), 8);
+    assert_eq!(std::mem::size_of::<TvPlayerView>(), 20);
+    let header = include_str!("../include/tv.h");
+    assert!(header.contains("TvStatusHit statuses[2];"));
+    assert!(header.contains("uint32_t tv_sizeof_harm(void);"));
+    assert!(header.contains("uint8_t statuses;\n    uint8_t reserved;\n    int32_t pos_mm[3];"));
+    assert!(header.contains("#define TV_ABI_VERSION 6u"));
 }

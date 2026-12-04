@@ -97,9 +97,9 @@ slots_follow_the_hooks_one_for_one :: proc(t: ^testing.T) {
 	chemistry.mix_add(&lo.slots[1].mix, .Water, 0.05, 0.25, carry.ROOM_C)
 	s := slots_from_loadout(&lo)
 	testing.expect(t, !s[0].used, "an empty hook stays empty")
-	testing.expect_value(t, s[1], Slot{used = true, mix = lo.slots[1].mix, compound = 4, ml = 640, burst = {.Splash, .Splash_Acidic}, art = 7})
+	testing.expect_value(t, s[1], Slot{used = true, mix = lo.slots[1].mix, compound = 4, ml = 640, burst = {.Splash, .Splash_Acidic}, harm = {damage = 70, statuses = {0 = {.Corroding, 153, 60}}}, art = 7})
 	testing.expect_value(t, s[1].mix.count, 2) // the slot has the whole mixture, and the wire fields the main part
-	testing.expect_value(t, s[2], Slot{used = true, mix = lo.slots[2].mix, compound = 9, ml = 1000, burst = {.Gas, .Gas_Toxic}})
+	testing.expect_value(t, s[2], Slot{used = true, mix = lo.slots[2].mix, compound = 9, ml = 1000, burst = {.Gas, .Gas_Toxic}, harm = {damage = 55, statuses = {0 = {.Choking, 153, 50}}}})
 }
 
 @(test)
@@ -114,6 +114,10 @@ each_slot_knows_what_its_balloon_becomes_from_the_whole_mixture :: proc(t: ^test
 	lo := loadout_with({ether, mixed, hot})
 	s := slots_from_loadout(&lo)
 	testing.expect_value(t, s[0].burst, chemistry.Burst{.Explode, .Blast_Push_Back})
+	testing.expect_value(t, s[0].harm, chemistry.Throw_Harm{damage = 45, volatility_q = 204, statuses = {0 = {.Drowsy, 153, 60}}})
+	// The mixed balloon is a quarter ether: the drowsiness at the share it has, and the damage by the share.
+	testing.expect_value(t, s[1].harm.damage, u8(26))
+	testing.expect_value(t, s[1].harm.statuses[0].status, chemistry.Status.Drowsy)
 	testing.expect_value(t, s[1].compound, u16(chemistry.Id.Water))
 	testing.expect_value(t, s[1].burst.state, chemistry.Balloon_State.Splash)
 	testing.expect_value(t, s[2].burst, chemistry.Burst{.Gas, .Gas_Smoke}) // water at 130 degrees is steam
@@ -121,6 +125,7 @@ each_slot_knows_what_its_balloon_becomes_from_the_whole_mixture :: proc(t: ^test
 	empty := loadout_with({})
 	practice := slots_from_loadout(&empty)
 	testing.expect_value(t, practice[0].burst, chemistry.PLAIN_BURST)
+	testing.expect_value(t, practice[0].harm, chemistry.PLAIN_HARM)
 }
 
 @(test)

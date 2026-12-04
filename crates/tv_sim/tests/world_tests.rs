@@ -28,6 +28,7 @@ fn throw(slot: u8, dir: [i16; 3], power: u8) -> Command {
     Command::Throw {
         slot,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: simple_recipe(),
         dir,
         power,
@@ -430,6 +431,7 @@ fn bad_commands_are_counted_and_ignored() {
     let empty = Command::Throw {
         slot: 0,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: Recipe { chambers: vec![] },
         dir: [0, 1, 0],
         power: 10,
@@ -812,6 +814,7 @@ fn big_lob() -> Command {
     Command::Throw {
         slot: 0,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: Recipe {
             chambers: vec![Chamber {
                 compound: 1,
@@ -864,6 +867,7 @@ fn volatility_adds_to_the_damage_of_a_direct_hit() {
         let balloon = Command::Throw {
             slot: 0,
             burst: tv_proto::BurstClass::PLAIN,
+            harm: tv_proto::Harm::PLAIN,
             recipe: Recipe {
                 chambers: vec![
                     Chamber {
@@ -1003,6 +1007,7 @@ fn a_player_knocked_out_in_the_air_comes_down() {
     let killer = Command::Throw {
         slot: 0,
         burst: tv_proto::BurstClass::PLAIN,
+        harm: tv_proto::Harm::PLAIN,
         recipe: Recipe {
             chambers: vec![
                 Chamber {
@@ -1136,6 +1141,7 @@ fn throw_as(burst: tv_proto::BurstClass, dir: [i16; 3], power: u8) -> Command {
     Command::Throw {
         slot: 0,
         burst,
+        harm: tv_proto::Harm::PLAIN,
         recipe: simple_recipe(),
         dir,
         power,
@@ -1214,4 +1220,370 @@ fn the_state_hash_sees_what_a_balloon_will_become() {
         hash_with(BurstClass { state: 1, kind: 5 }),
         "another state, and so another kind"
     );
+}
+
+// ---- what a balloon does to a player: damage and statuses
+
+fn hit(kind: u8, power_q: u8, tenths: u8) -> tv_proto::StatusHit {
+    tv_proto::StatusHit {
+        kind,
+        power_q,
+        tenths,
+    }
+}
+
+fn harm(damage: u8, statuses: [tv_proto::StatusHit; 2]) -> tv_proto::Harm {
+    tv_proto::Harm {
+        damage,
+        volatility_q: 0,
+        statuses,
+    }
+}
+
+const NO_STATUS: tv_proto::StatusHit = tv_proto::StatusHit {
+    kind: 0,
+    power_q: 0,
+    tenths: 0,
+};
+
+/// A face-off in which player 0 throws a balloon with this class and harm at player 4, stepped until it has burst.
+fn burst_with(burst: tv_proto::BurstClass, harm: tv_proto::Harm) -> World<NullChem> {
+    let mut w = face_off();
+    w.step(&[(
+        0,
+        Command::Throw {
+            slot: 0,
+            burst,
+            harm,
+            recipe: simple_recipe(),
+            dir: [0, 0, -1000],
+            power: 60,
+        },
+    )]);
+    for _ in 0..120 {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        if w.balloon_count() == 0 {
+            break;
+        }
+    }
+    w.drain_events();
+    w
+}
+
+fn splash(harm: tv_proto::Harm) -> World<NullChem> {
+    burst_with(tv_proto::BurstClass::PLAIN, harm)
+}
+
+/// Steps the face-off with both players standing still.
+fn wait(w: &mut World<NullChem>, ticks: u32) {
+    for _ in 0..ticks {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+    }
+}
+
+fn statuses_of(w: &World<NullChem>, id: u8) -> u8 {
+    w.snapshot()
+        .players
+        .into_iter()
+        .find(|p| p.id == id)
+        .expect("player has not joined")
+        .statuses
+}
+
+#[test]
+fn a_balloon_takes_off_the_damage_it_says_and_not_a_fixed_one() {
+    for damage in [0u8, 20, 45, 70] {
+        let w = splash(harm(damage, [NO_STATUS; 2]));
+        assert_eq!(hp(&w, 4), MAX_HEALTH - damage, "damage {damage}");
+        assert_eq!(statuses_of(&w, 4), 0);
+    }
+}
+
+#[test]
+fn volatility_the_thrower_says_adds_to_the_damage_as_the_worlds_own_would() {
+    let mut h = harm(20, [NO_STATUS; 2]);
+    h.volatility_q = 255;
+    let w = splash(h);
+    // 20 and 80 more, and a full set of hit points is 100.
+    assert_eq!(hp(&w, 4), 0);
+}
+
+#[test]
+fn burning_and_corroding_take_hit_points_off_every_second_while_they_last() {
+    use tv_proto::{status_bit, STATUS_BURNING, STATUS_CORRODING};
+    for kind in [STATUS_BURNING, STATUS_CORRODING] {
+        // Full strength for 3 seconds, and no damage at the burst: ten hit points a second.
+        let mut w = splash(harm(0, [hit(kind, 255, 30), NO_STATUS]));
+        assert_eq!(hp(&w, 4), MAX_HEALTH, "nothing at the burst");
+        assert_eq!(statuses_of(&w, 4), status_bit(kind));
+        wait(&mut w, 60);
+        let lost = MAX_HEALTH - hp(&w, 4);
+        assert!(
+            (9..=11).contains(&lost),
+            "kind {kind}: lost {lost} in a second"
+        );
+        wait(&mut w, 240);
+        let lost = MAX_HEALTH - hp(&w, 4);
+        assert!((29..=30).contains(&lost), "kind {kind}: lost {lost} in all");
+        assert_eq!(statuses_of(&w, 4), 0, "it wore off");
+    }
+}
+
+#[test]
+fn a_status_is_as_strong_as_its_power_and_two_of_them_add() {
+    use tv_proto::{STATUS_BURNING, STATUS_CORRODING};
+    // Half strength for 2 seconds: 5 hit points a second, 10 in all.
+    let mut half = splash(harm(0, [hit(STATUS_BURNING, 128, 20), NO_STATUS]));
+    wait(&mut half, 300);
+    let lost = MAX_HEALTH - hp(&half, 4);
+    assert!((9..=11).contains(&lost), "half strength lost {lost}");
+    // Burning and corroding together, each at half: the same as one at full.
+    let mut both = splash(harm(
+        0,
+        [hit(STATUS_BURNING, 128, 20), hit(STATUS_CORRODING, 128, 20)],
+    ));
+    wait(&mut both, 300);
+    let lost = MAX_HEALTH - hp(&both, 4);
+    assert!((19..=21).contains(&lost), "both lost {lost}");
+}
+
+#[test]
+fn a_second_status_of_a_kind_does_not_weaken_or_shorten_the_first() {
+    use tv_proto::STATUS_BURNING;
+    // Strong for 3 seconds, and a second after it a weak one for half a second.
+    let mut w = splash(harm(0, [hit(STATUS_BURNING, 255, 30), NO_STATUS]));
+    wait(&mut w, 60);
+    let weak = Command::Throw {
+        slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
+        harm: harm(0, [hit(STATUS_BURNING, 51, 5), NO_STATUS]),
+        recipe: simple_recipe(),
+        dir: [0, 0, -1000],
+        power: 60,
+    };
+    w.step(&[(0, weak), (4, stand(32_768))]);
+    wait(&mut w, 400);
+    let lost = MAX_HEALTH - hp(&w, 4);
+    assert!(
+        (29..=31).contains(&lost),
+        "lost {lost}, the first one's 30 and none from the weak one's shorter and weaker run"
+    );
+}
+
+#[test]
+fn a_gas_takes_no_hit_points_off_at_the_burst_and_its_statuses_still_land() {
+    use tv_proto::{status_bit, STATUS_CHOKING};
+    let gas = tv_proto::BurstClass { state: 2, kind: 9 };
+    let w = burst_with(gas, harm(45, [hit(STATUS_CHOKING, 255, 20), NO_STATUS]));
+    assert_eq!(hp(&w, 4), MAX_HEALTH, "a gas does not hit");
+    assert_eq!(statuses_of(&w, 4), status_bit(STATUS_CHOKING));
+    // And a splash or a blast with the same harm does.
+    for state in [0u8, 1] {
+        let burst = tv_proto::BurstClass {
+            state,
+            kind: if state == 0 { 0 } else { 5 },
+        };
+        let w = burst_with(burst, harm(45, [NO_STATUS; 2]));
+        assert_eq!(hp(&w, 4), MAX_HEALTH - 45, "state {state}");
+    }
+}
+
+#[test]
+fn a_choking_player_cannot_throw_until_it_wears_off() {
+    use tv_proto::STATUS_CHOKING;
+    let mut w = splash(harm(0, [hit(STATUS_CHOKING, 255, 20), NO_STATUS]));
+    let rejected = w.rejected();
+    w.step(&[(0, stand(0)), (4, throw(0, [0, 1000, 0], 100))]);
+    assert_eq!(w.balloon_count(), 0, "no balloon leaves a choking hand");
+    assert_eq!(w.rejected(), rejected + 1);
+    // The thrower of the balloon is not choking, and can.
+    w.step(&[(0, throw(0, [0, 1000, 0], 100)), (4, stand(32_768))]);
+    assert_eq!(w.balloon_count(), 1);
+    wait(&mut w, 200);
+    assert_eq!(statuses_of(&w, 4), 0);
+    assert_eq!(hp(&w, 4), MAX_HEALTH, "choking takes no hit points");
+    let balloons = w.balloon_count();
+    w.step(&[(0, stand(0)), (4, throw(0, [0, 1000, 0], 100))]);
+    assert_eq!(w.balloon_count(), balloons + 1, "it can again");
+}
+
+/// How far player 4 walks in `ticks` ticks of walking straight ahead, in metres.
+fn walked_far(w: &mut World<NullChem>, ticks: u32) -> f32 {
+    let before = at(w, 4);
+    for _ in 0..ticks {
+        w.step(&[(0, stand(0)), (4, walk(127, 0, 32_768))]);
+    }
+    let after = at(w, 4);
+    let dx = (after[0] - before[0]) as f32;
+    let dz = (after[1] - before[1]) as f32;
+    (dx * dx + dz * dz).sqrt() / 1000.0
+}
+
+#[test]
+fn a_drowsy_player_walks_slower_by_their_power() {
+    use tv_proto::STATUS_DROWSY;
+    let mut plain = splash(harm(0, [NO_STATUS; 2]));
+    let normal = walked_far(&mut plain, 30);
+    assert!(
+        (1.4..=1.8).contains(&normal),
+        "walked {normal} m in half a second"
+    );
+    let mut full = splash(harm(0, [hit(STATUS_DROWSY, 255, 30), NO_STATUS]));
+    let slow = walked_far(&mut full, 30);
+    assert_eq!(statuses_of(&full, 4), 8, "drowsy is the fourth bit");
+    assert!(
+        (slow / normal - 0.5).abs() < 0.03,
+        "full strength takes half: {slow} against {normal}"
+    );
+    let mut half = splash(harm(0, [hit(STATUS_DROWSY, 128, 30), NO_STATUS]));
+    let part = walked_far(&mut half, 30);
+    assert!(
+        (part / normal - 0.75).abs() < 0.03,
+        "half strength takes a quarter: {part} against {normal}"
+    );
+    // And it wears off.
+    wait(&mut full, 200);
+    let again = walked_far(&mut full, 30);
+    assert!(
+        (again / normal - 1.0).abs() < 0.03,
+        "{again} against {normal}"
+    );
+}
+
+#[test]
+fn a_knock_out_takes_the_statuses_off_and_a_player_is_not_drained_while_down() {
+    use tv_proto::STATUS_BURNING;
+    // Enough to knock out in one hit, with burning on it, which does not land on a player who is down.
+    let mut w = splash(harm(255, [hit(STATUS_BURNING, 255, 100), NO_STATUS]));
+    assert_eq!(hp(&w, 4), 0);
+    assert_eq!(statuses_of(&w, 4), 0);
+    wait(&mut w, 60);
+    assert_eq!(hp(&w, 4), 0);
+    // Burned down by a status: the last hit point goes, and the player is down with nothing on them.
+    let mut slow = splash(harm(95, [hit(STATUS_BURNING, 255, 100), NO_STATUS]));
+    assert_eq!(hp(&slow, 4), MAX_HEALTH - 95);
+    wait(&mut slow, 60);
+    assert_eq!(hp(&slow, 4), 0, "the drain took the last of it");
+    assert_eq!(statuses_of(&slow, 4), 0);
+    // They come back at full hit points, with none of it.
+    wait(&mut slow, 400);
+    assert_eq!(hp(&slow, 4), MAX_HEALTH);
+    assert_eq!(statuses_of(&slow, 4), 0);
+}
+
+#[test]
+fn the_thrower_gets_no_status_from_their_own_balloon() {
+    use tv_proto::STATUS_BURNING;
+    let w = splash(harm(0, [hit(STATUS_BURNING, 255, 30), NO_STATUS]));
+    assert_eq!(statuses_of(&w, 0), 0);
+}
+
+#[test]
+fn a_throw_with_a_status_that_does_not_exist_is_refused() {
+    let mut w = World::new(0, NullChem);
+    for kind in [5u8, 9, 255] {
+        w.step(&[(
+            0,
+            Command::Throw {
+                slot: 0,
+                burst: tv_proto::BurstClass::PLAIN,
+                harm: harm(20, [hit(kind, 10, 10), NO_STATUS]),
+                recipe: simple_recipe(),
+                dir: [0, 1000, 0],
+                power: 100,
+            },
+        )]);
+    }
+    assert_eq!(w.balloon_count(), 0);
+    assert_eq!(w.rejected(), 3);
+}
+
+#[test]
+fn the_state_hash_sees_the_statuses_on_a_player() {
+    use tv_proto::STATUS_BURNING;
+    let with = splash(harm(0, [hit(STATUS_BURNING, 255, 30), NO_STATUS]));
+    let without = splash(harm(0, [NO_STATUS; 2]));
+    assert_ne!(with.state_hash(), without.state_hash());
+    let other = splash(harm(0, [hit(STATUS_BURNING, 100, 30), NO_STATUS]));
+    assert_ne!(with.state_hash(), other.state_hash(), "the power");
+    let shorter = splash(harm(0, [hit(STATUS_BURNING, 255, 20), NO_STATUS]));
+    assert_ne!(with.state_hash(), shorter.state_hash(), "the time");
+}
+
+#[test]
+fn a_status_with_no_power_no_time_or_no_kind_is_not_put_on() {
+    use tv_proto::{STATUS_BURNING, STATUS_CORRODING};
+    let w = splash(harm(
+        0,
+        [hit(STATUS_BURNING, 255, 0), hit(STATUS_CORRODING, 0, 30)],
+    ));
+    assert_eq!(statuses_of(&w, 4), 0);
+    // An unused place with something in the other two bytes is nothing, and does not upset the world.
+    let junk = splash(harm(0, [hit(0, 255, 30), hit(0, 1, 1)]));
+    assert_eq!(statuses_of(&junk, 4), 0);
+    assert_eq!(hp(&junk, 4), MAX_HEALTH);
+}
+
+#[test]
+fn a_knock_out_takes_off_a_status_that_was_already_on() {
+    use tv_proto::{status_bit, STATUS_BURNING};
+    let mut w = splash(harm(0, [hit(STATUS_BURNING, 255, 100), NO_STATUS]));
+    assert_eq!(statuses_of(&w, 4), status_bit(STATUS_BURNING));
+    // A second balloon that knocks the player out in one hit.
+    let killer = Command::Throw {
+        slot: 0,
+        burst: tv_proto::BurstClass::PLAIN,
+        harm: harm(255, [NO_STATUS; 2]),
+        recipe: simple_recipe(),
+        dir: [0, 0, -1000],
+        power: 60,
+    };
+    w.step(&[(0, killer), (4, stand(32_768))]);
+    for _ in 0..120 {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        if hp(&w, 4) == 0 {
+            break;
+        }
+    }
+    assert_eq!(hp(&w, 4), 0);
+    assert_eq!(
+        statuses_of(&w, 4),
+        0,
+        "nothing is left on a player who is down"
+    );
+}
+
+#[test]
+fn every_status_is_in_the_snapshot_as_the_bit_of_its_kind() {
+    use tv_proto::{status_bit, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY};
+    for kind in [
+        STATUS_BURNING,
+        STATUS_CORRODING,
+        STATUS_CHOKING,
+        STATUS_DROWSY,
+    ] {
+        let w = splash(harm(0, [hit(kind, 200, 30), NO_STATUS]));
+        assert_eq!(statuses_of(&w, 4), status_bit(kind), "kind {kind}");
+    }
+    let both = splash(harm(
+        0,
+        [hit(STATUS_CHOKING, 200, 30), hit(STATUS_DROWSY, 200, 30)],
+    ));
+    assert_eq!(statuses_of(&both, 4), 0b1100);
+}
+
+#[test]
+fn the_state_hash_sees_the_part_of_a_hit_point_that_a_status_has_taken() {
+    use tv_proto::STATUS_BURNING;
+    // Half a second of ten hit points a second at 50 and at 55 percent: the same hit points gone and nothing on the
+    // player, and a different part of the next one.
+    let run = |power_q: u8| {
+        let mut w = splash(harm(0, [hit(STATUS_BURNING, power_q, 10), NO_STATUS]));
+        wait(&mut w, 120);
+        (hp(&w, 4), statuses_of(&w, 4), w.state_hash())
+    };
+    let (hp_a, st_a, hash_a) = run(128);
+    let (hp_b, st_b, hash_b) = run(140);
+    assert_eq!((hp_a, st_a), (hp_b, st_b), "the same to a player");
+    assert_ne!(hash_a, hash_b, "and not the same world");
 }

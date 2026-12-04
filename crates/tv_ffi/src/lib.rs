@@ -14,11 +14,13 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use tv_proto::wire::{decode_events, encode_events, q_to_yaw, yaw_to_q, Command, Event, Snapshot};
-use tv_proto::{BurstClass, Chamber, Recipe, BURST_KINDS, BURST_STATES, MAX_CHAMBERS};
+use tv_proto::{
+    BurstClass, Chamber, Harm, Recipe, StatusHit, BURST_KINDS, BURST_STATES, MAX_CHAMBERS,
+};
 use tv_sim::{NullChem, World};
 
 /// Bumped whenever any signature or struct layout in `tv.h` changes.
-pub const TV_ABI_VERSION: u32 = 5;
+pub const TV_ABI_VERSION: u32 = 6;
 /// Success.
 pub const TV_OK: i32 = 0;
 /// A required pointer was null.
@@ -47,6 +49,30 @@ pub struct TvChamber {
     pub compound: u16,
     /// Fill in millilitres.
     pub volume_ml: u16,
+}
+
+/// A status that a balloon puts on a player, as passed to `tv_encode_throw`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TvStatusHit {
+    /// 0 for none, 1 burning, 2 corroding, 3 choking, 4 drowsy.
+    pub kind: u8,
+    /// 0 to 255 for 0 to 1.
+    pub power_q: u8,
+    /// How long it lasts, in tenths of a second.
+    pub tenths: u8,
+}
+
+/// What a balloon does to a player it bursts on, as passed to `tv_encode_throw`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TvHarm {
+    /// Hit points taken off at a point blank.
+    pub damage: u8,
+    /// 0 to 255 for 0 to 1.
+    pub volatility_q: u8,
+    /// Up to two statuses, the places that are not used having kind 0.
+    pub statuses: [TvStatusHit; 2],
 }
 
 /// A balloon in a decoded snapshot.
@@ -79,8 +105,10 @@ pub struct TvPlayerView {
     pub id: u8,
     /// Hit points left, from `tv_max_health()` down to 0, which is knocked out.
     pub hp: u8,
+    /// The statuses on the player, one bit each: burning 1, corroding 2, choking 4, drowsy 8.
+    pub statuses: u8,
     /// Padding, always zero.
-    pub reserved: u16,
+    pub reserved: u8,
     /// Position of the feet in millimetres.
     pub pos_mm: [i32; 3],
     /// Heading in thousandths of a radian, from 0 up to a full turn. Zero faces -z and a
@@ -185,6 +213,12 @@ pub extern "C" fn tv_sizeof_detonate_view() -> u32 {
     std::mem::size_of::<TvDetonateView>() as u32
 }
 
+/// The size in bytes of a `TvHarm`, for the client to check its own struct against.
+#[no_mangle]
+pub extern "C" fn tv_sizeof_harm() -> u32 {
+    std::mem::size_of::<TvHarm>() as u32
+}
+
 /// How many states a balloon can burst as, `tv_proto::BURST_STATES`. The client checks its own list of them
 /// against this one.
 #[no_mangle]
@@ -224,8 +258,9 @@ pub unsafe extern "C" fn tv_world_free(w: *mut TvWorld) {
 }
 
 /// Encodes a throw command into `out`. `slot` is the loadout slot the balloon comes from, and `state` and
-/// `kind` what the balloon becomes when it lands: a state, and a kind that belongs to it. Returns bytes
-/// written or a negative error, `TV_ERR_ARG` for a state or kind that does not exist or do not go together.
+/// `kind` what the balloon becomes when it lands: a state, and a kind that belongs to it, and `harm` what it
+/// does to a player it bursts on. Returns bytes written or a negative error, `TV_ERR_ARG` for a state or kind that
+/// does not exist or do not go together, or a status that does not exist, and `TV_ERR_NULL` for no `harm`.
 ///
 /// # Safety
 /// `chambers` must be valid for `n` reads and `out` for `cap` writes.
@@ -236,6 +271,7 @@ pub unsafe extern "C" fn tv_encode_throw(
     slot: u8,
     state: u8,
     kind: u8,
+    harm: *const TvHarm,
     dx: i16,
     dy: i16,
     dz: i16,
@@ -244,7 +280,7 @@ pub unsafe extern "C" fn tv_encode_throw(
     cap: u32,
 ) -> i32 {
     guard(|| {
-        if chambers.is_null() {
+        if chambers.is_null() || harm.is_null() {
             return TV_ERR_NULL;
         }
         if n == 0 || n as usize > MAX_CHAMBERS {
@@ -252,6 +288,20 @@ pub unsafe extern "C" fn tv_encode_throw(
         }
         let burst = BurstClass { state, kind };
         if !burst.is_valid() {
+            return TV_ERR_ARG;
+        }
+        // SAFETY: non-null, and the caller promises one readable `TvHarm`.
+        let h = unsafe { *harm };
+        let harm = Harm {
+            damage: h.damage,
+            volatility_q: h.volatility_q,
+            statuses: h.statuses.map(|s| StatusHit {
+                kind: s.kind,
+                power_q: s.power_q,
+                tenths: s.tenths,
+            }),
+        };
+        if !harm.is_valid() {
             return TV_ERR_ARG;
         }
         // SAFETY: non-null, and the caller promises `n` readable elements.
@@ -268,6 +318,7 @@ pub unsafe extern "C" fn tv_encode_throw(
         let bytes = Command::Throw {
             slot,
             burst,
+            harm,
             recipe,
             dir: [dx, dy, dz],
             power,
@@ -529,6 +580,7 @@ pub unsafe extern "C" fn tv_snapshot_decode_players(
             *view = TvPlayerView {
                 id: p.id,
                 hp: p.hp,
+                statuses: p.statuses,
                 reserved: 0,
                 pos_mm: p.pos_mm,
                 yaw_mrad: (q_to_yaw(p.yaw_q) * 1000.0).round() as i32,
