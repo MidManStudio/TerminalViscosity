@@ -6,6 +6,7 @@
 package main
 
 import "carry"
+import "lab"
 import rl "vendor:raylib"
 import "store"
 
@@ -16,6 +17,10 @@ Scene_Id :: enum {
 	Balloon_Lab, // the balloon on its own, for grabbing and dropping
 	Sim_Bench, // times the liquid simulation on the device
 	Arena, // the coliseum, with balloons to throw
+	Hallway, // the hallway of the lab building, that its rooms open on
+	Shop, // the rooms off the hallway, empty so far
+	Range,
+	Broker,
 }
 
 // Scripted pointer input for headless runs, so CI and screenshots can show the
@@ -42,6 +47,38 @@ Game :: struct {
 	heat_strength: f32, // how strongly the heat-distortion pass wobbles the picture
 	loadout: carry.Loadout, // the balloons the player has made, which outlive a visit to the lab
 	art: ^carry.Art_Store, // the drawings on them, which go with them
+	arrival: Arrival, // where the player comes out when a door has taken them to another place
+	fade: f32, // how black the screen is, from 0 to 1, while a door takes the player to another place
+	fade_phase: Fade_Phase,
+	fade_to: lab.Place,
+	lab_memory: ^Lab_Memory, // the lab as the player left it, while they are in the rest of the building
+}
+
+// The door that a player comes out of in the place they are going to. It is read by the scene of that place when it
+// loads, which takes it.
+Arrival :: struct {
+	valid: bool,
+	place: lab.Place,
+	door:  int,
+}
+
+// A door takes a second to take the player through: the screen goes black, the place they leave is let go and the one
+// they go to is made, and the screen comes back.
+Fade_Phase :: enum {
+	None,
+	Out, // going black, with the player waiting
+	In, // coming back
+}
+
+FADE_SECONDS :: f32(0.25) // each way
+
+// What the lab keeps while the player is out of it, which is what is on the counters and in the stations. The rest of
+// the lab is the stock and the loadout, which are saved in files, and the world, which is made again.
+Lab_Memory :: struct {
+	props:  carry.Props,
+	filler: carry.Filler,
+	oven:   carry.Oven,
+	health: carry.Health,
 }
 
 // The five calls a scene answers. `draw` renders into game.target, which the
@@ -65,8 +102,88 @@ scene_procs :: proc(id: Scene_Id) -> Scene {
 		return {load = bench_load, update = bench_update, draw = bench_draw, draw_ui = bench_draw_ui, unload = bench_unload}
 	case .Arena:
 		return {load = arena_load, update = arena_update, draw = arena_draw, draw_ui = arena_draw_ui, unload = arena_unload}
+	case .Hallway:
+		return {load = hallway_load, update = place_update, draw = place_draw, draw_ui = place_draw_ui, unload = place_unload}
+	case .Shop:
+		return {load = shop_load, update = place_update, draw = place_draw, draw_ui = place_draw_ui, unload = place_unload}
+	case .Range:
+		return {load = range_load, update = place_update, draw = place_draw, draw_ui = place_draw_ui, unload = place_unload}
+	case .Broker:
+		return {load = broker_load, update = place_update, draw = place_draw, draw_ui = place_draw_ui, unload = place_unload}
 	}
 	return {}
+}
+
+// The scene of a place of the building, which is the only one of them that exists while the player is in it.
+place_scene :: proc(p: lab.Place) -> Scene_Id {
+	switch p {
+	case .Lab:
+		return .Lab_Room
+	case .Hallway:
+		return .Hallway
+	case .Shop:
+		return .Shop
+	case .Range:
+		return .Range
+	case .Broker:
+		return .Broker
+	}
+	return .Lab_Room
+}
+
+// The place that a scene is, and whether it is one of the building's.
+scene_place :: proc(id: Scene_Id) -> (place: lab.Place, ok: bool) {
+	for p in lab.Place {
+		if place_scene(p) == id {
+			return p, true
+		}
+	}
+	return .Lab, false
+}
+
+// The player has walked into the floor of a door. The screen goes black over the next quarter of a second, and then the
+// place they leave is let go and place `to` is made, with the player coming out of its door number `door`. A door
+// does nothing while one is already taking the player.
+game_go_door :: proc(game: ^Game, to: lab.Place, door: int) {
+	if game.fade_phase != .None {
+		return
+	}
+	game.arrival = {true, to, door}
+	game.fade_to = to
+	game.fade_phase = .Out
+}
+
+// Whether the player is on the way through a door and the scene they are in should stand still.
+game_door_busy :: proc(game: ^Game) -> bool {
+	return game.fade_phase == .Out
+}
+
+// The door that the player comes out of, if they were taken through one to this place, and the arrival is used up.
+game_take_arrival :: proc(game: ^Game, place: lab.Place) -> (door: int, ok: bool) {
+	if !game.arrival.valid || game.arrival.place != place {
+		return 0, false
+	}
+	game.arrival.valid = false
+	return game.arrival.door, true
+}
+
+// Takes the screen black and back for a door. When it is black it asks for the other place, and the switch is made at
+// the end of the frame, as all of them are.
+game_fade_step :: proc(game: ^Game, dt: f32) {
+	switch game.fade_phase {
+	case .None:
+	case .Out:
+		game.fade = min(game.fade + dt / FADE_SECONDS, 1)
+		if game.fade >= 1 {
+			game_switch(game, place_scene(game.fade_to))
+			game.fade_phase = .In
+		}
+	case .In:
+		game.fade = max(game.fade - dt / FADE_SECONDS, 0)
+		if game.fade <= 0 {
+			game.fade_phase = .None
+		}
+	}
 }
 
 // Starts a scene right away. Used for the first one.

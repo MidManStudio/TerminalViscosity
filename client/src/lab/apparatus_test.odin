@@ -34,10 +34,19 @@ the_workstations_fit_in_the_box_limit :: proc(t: ^testing.T) {
 	l := full_lab()
 	defer free(l)
 	testing.expect(t, l.box_count < MAX_BOXES, "room for more")
+	// Everything is inside the room, but the vestibule behind the door to the hallway, which is past the east wall.
+	door := place_shape(.Lab).doors[0]
+	outside := 0
 	for i in 0 ..< l.box_count {
 		b := l.boxes[i]
-		testing.expect(t, abs(b.center.x) < ROOM_W * 0.5 + 0.6 && abs(b.center.z) < ROOM_D * 0.5 + 0.6, "inside the room")
+		if abs(b.center.x) < ROOM_W * 0.5 + 0.6 && abs(b.center.z) < ROOM_D * 0.5 + 0.6 {
+			continue
+		}
+		outside += 1
+		in_vestibule := b.center.x > ROOM_W * 0.5 && b.center.x < ROOM_W * 0.5 + DOOR_WALL_THICK + DOOR_DEPTH + 0.1 && abs(b.center.z - door.along) <= DOOR_WIDTH * 0.5 + 0.1
+		testing.expect(t, in_vestibule, "inside the room or the vestibule")
 	}
+	testing.expect_value(t, outside, 5) // a floor, a ceiling, a back and two sides
 }
 
 @(test)

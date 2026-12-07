@@ -94,6 +94,7 @@ selftest :: proc() -> int {
 	selftest_stock(&failures)
 	selftest_wall_things(&failures)
 	selftest_burst_class(&failures)
+	selftest_building(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -1078,4 +1079,62 @@ selftest_burst_class :: proc(failures: ^int) {
 	check(failures, harms_encode, "the harm of every compound in a balloon is one that the world takes")
 	bad := TvHarm{damage = 20, statuses = {0 = {kind = 9, power_q = 1, tenths = 1}}}
 	check(failures, tv_encode_throw(&chamber, 1, 0, 0, 0, &bad, 0, 1000, 0, 100, raw_data(cmd[:]), len(cmd)) < 0, "and a status that does not exist is refused")
+}
+
+// The building: every place is a scene of its own and the scenes map back to places, every place can be built, and a door
+// takes the screen black and back, asks for the other place when it is black, and hands the arrival to that place once.
+selftest_building :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	mapped, back, loaded := true, true, true
+	seen: [len(Scene_Id)]bool
+	for p in lab.Place {
+		id := place_scene(p)
+		mapped = mapped && !seen[id]
+		seen[id] = true
+		q, ok := scene_place(id)
+		back = back && ok && q == p
+		loaded = loaded && scene_procs(id).load != nil && scene_procs(id).update != nil && scene_procs(id).draw != nil && scene_procs(id).draw_ui != nil && scene_procs(id).unload != nil
+	}
+	_, other := scene_place(.Arena)
+	named := place_scene(.Lab) == .Lab_Room && place_scene(.Hallway) == .Hallway && place_scene(.Shop) == .Shop && place_scene(.Range) == .Range && place_scene(.Broker) == .Broker
+	check(failures, named, "each place has the scene of its name, and the lab the lab's")
+	check(failures, mapped, "every place of the building has a scene of its own")
+	check(failures, back && !other, "and a scene says which place it is, or that it is none")
+	check(failures, loaded, "and every one of them answers the five calls of a scene")
+	built := true
+	for p in lab.Place {
+		l := new(lab.Layout)
+		lab.build_place(l, p)
+		built = built && l.box_count > 20 && l.box_count < lab.MAX_BOXES
+		free(l)
+	}
+	check(failures, built, "every place of the building can be built")
+	g: Game
+	game_go_door(&g, .Hallway, 0)
+	check(failures, g.fade_phase == .Out && g.arrival == Arrival{true, .Hallway, 0} && game_door_busy(&g), "going through a door starts the screen going black")
+	game_go_door(&g, .Shop, 0)
+	check(failures, g.arrival.place == .Hallway, "and a second door does nothing while one is taking the player")
+	frames := 0
+	for g.fade_phase == .Out && frames < 100 {
+		game_fade_step(&g, 1.0 / 60)
+		frames += 1
+	}
+	check(failures, frames >= 15 && frames <= 16 && g.fade == 1, "the screen is black in a quarter of a second")
+	check(failures, g.switching && g.next == .Hallway && g.fade_phase == .In && !game_door_busy(&g), "and then the other place is asked for and the screen comes back")
+	for g.fade_phase == .In && frames < 200 {
+		game_fade_step(&g, 1.0 / 60)
+		frames += 1
+	}
+	check(failures, g.fade_phase == .None && g.fade == 0 && frames <= 33, "and is back in another quarter")
+	_, wrong := game_take_arrival(&g, .Shop)
+	door, right := game_take_arrival(&g, .Hallway)
+	_, twice := game_take_arrival(&g, .Hallway)
+	check(failures, !wrong && right && door == 0 && !twice, "the arrival is given to the place it is for, and only once")
 }

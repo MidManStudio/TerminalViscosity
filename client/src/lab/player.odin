@@ -80,10 +80,19 @@ player_flat_right :: proc(p: ^Player) -> [2]f32 {
 	return {math.cos(p.yaw), math.sin(p.yaw)}
 }
 
-// Whether a player centered at (x, z) would overlap a counter or leave the room.
+// The floor that a layout lets the player walk on: its own, or the lab's room when it has not set one.
+walk_bounds :: proc(l: ^Layout) -> Rect {
+	if l.walk == (Rect{}) {
+		return {-ROOM_W * 0.5, -ROOM_D * 0.5, ROOM_W * 0.5, ROOM_D * 0.5}
+	}
+	return l.walk
+}
+
+// Whether a player centered at (x, z) would overlap a counter or leave the place.
 blocked :: proc(l: ^Layout, x, z: f32) -> bool {
 	r := PLAYER_RADIUS
-	if abs(x) > ROOM_W * 0.5 - r || abs(z) > ROOM_D * 0.5 - r {
+	b := walk_bounds(l)
+	if x < b.min_x + r || x > b.max_x - r || z < b.min_z + r || z > b.max_z - r {
 		return true
 	}
 	for i in 0 ..< l.collider_count {

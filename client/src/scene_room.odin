@@ -503,9 +503,23 @@ room_load :: proc(game: ^Game) -> rawptr {
 	stock_load(&room.stock, &room.props.placed)
 	room_build_layout(room)
 	lab.player_init(&room.player, &room.layout)
+	// Out of the hallway the player comes through the door, and the counters are as they were left.
+	door, arrived := game_take_arrival(game, .Lab)
+	if arrived {
+		x, z, yaw := lab.door_arrival(.Lab, door)
+		room.player.x, room.player.z, room.player.yaw = x, z, yaw
+	}
 	shader, ok := load_lab_shader()
 	lab_mesh_init(&room.mesh, &room.layout, shader, ok)
-	carry.props_place_defaults(&room.props, &room.layout)
+	memory := game.lab_memory
+	if arrived && memory != nil {
+		placed := room.props.placed // where the stations stand is in the stock, which was read just now
+		room.props = memory.props
+		room.props.placed = placed
+		room.props.held = -1
+	} else {
+		carry.props_place_defaults(&room.props, &room.layout)
+	}
 	carry.stream_init(&room.stream)
 	carry.station_init(&room.station)
 	carry.station_sync(&room.station, &room.stock.wall)
@@ -513,6 +527,11 @@ room_load :: proc(game: ^Game) -> rawptr {
 	carry.health_init(&room.health)
 	carry.filler_init(&room.filler)
 	carry.oven_init(&room.oven)
+	if arrived && memory != nil {
+		room.health, room.filler, room.oven = memory.health, memory.filler, memory.oven
+	}
+	free(game.lab_memory) // used, or from a visit that was not through a door, which is no use
+	game.lab_memory = nil
 	effects.init(&room.fx)
 	effects_view_init(&room.fx_view)
 	room.spill_shader, room.spill_ok = load_spill_shader()
@@ -545,6 +564,12 @@ room_unload :: proc(game: ^Game, state: rawptr) {
 		carry.blueprint_cancel(&room.blueprint, &room.props, &room.stock.bag, &room.stock.hotbar, &room.stock.wall) // put back before the file is written
 	}
 	room_save_stock(room)
+	// Out through a door, the lab is let go, and what is on its counters is kept for when the player is back.
+	if game.arrival.valid && game.arrival.place != .Lab {
+		game.lab_memory = new(Lab_Memory)
+		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, health = room.health}
+		game.lab_memory.props.held = -1 // a vessel in the hands is put down at the door
+	}
 	free(room.paint)
 	loadout_view_unload(&room.loadout_view)
 	filler_view_unload(&room.filler_view)
@@ -745,6 +770,11 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		lab.player_jump(&room.player)
 	}
 	lab.player_update_air(&room.player, dt)
+	lab_shape := lab.place_shape(.Lab)
+	if i, hit := lab.door_hit(lab_shape, room.player.x, room.player.z); hit {
+		d := lab_shape.doors[i]
+		game_go_door(game, d.to, d.arrives)
+	}
 
 	if speed_pressed {
 		room_toast(room, "liquid speed x%d", int(carry.speed_cycle(&room.props)))
@@ -952,6 +982,7 @@ room_draw :: proc(game: ^Game, state: rawptr) {
 	}
 	rl.BeginMode3D(camera)
 	lab_mesh_draw(&room.mesh, camera.position)
+	doors_draw(.Lab, room.player.x, room.player.z)
 	view := carry.view_of(&room.player)
 	grip, radius := carry.grip_of(&room.props, view)
 	placed: [carry.MAX_HAND_PARTS]carry.Placed
@@ -986,6 +1017,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		return
 	}
 	size := max(i32(18), game.screen_h / 36)
+	draw_door_hint(w, h, .Lab, room.player.x, room.player.z)
 	draw_switch_button(w, h, "balloon")
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		rl.DrawText("left thumb walks, right thumb looks", 20, 20, size, {40, 52, 66, 255})

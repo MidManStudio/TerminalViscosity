@@ -76,6 +76,14 @@ main :: proc() {
 					opts.scene = .Sim_Bench
 				case "arena":
 					opts.scene = .Arena
+				case "hall":
+					opts.scene = .Hallway
+				case "shop":
+					opts.scene = .Shop
+				case "range":
+					opts.scene = .Range
+				case "broker":
+					opts.scene = .Broker
 				}
 			}
 		case "--demo":
@@ -127,6 +135,7 @@ run :: proc(opts: Options) {
 
 	game_enter(&game, opts.scene)
 	defer game_leave(&game)
+	defer free(game.lab_memory)
 
 	for !rl.WindowShouldClose() {
 		dt := PHYSICS_DT if opts.fixed_step else min(rl.GetFrameTime(), 0.1)
@@ -141,9 +150,13 @@ run :: proc(opts: Options) {
 		rl.ClearBackground(rl.BLACK)
 		draw_scene(&game.fx, game.target, game.heat_strength)
 		scene.draw_ui(&game, game.state)
+		if game.fade > 0 {
+			rl.DrawRectangle(0, 0, game.screen_w, game.screen_h, {0, 0, 0, u8(game.fade * 255)})
+		}
 		rl.EndDrawing()
 
 		game.frame += 1
+		game_fade_step(&game, dt)
 		game_finish_switch(&game)
 		if opts.max_frames > 0 && game.frame >= opts.max_frames {
 			if opts.screenshot != "" {

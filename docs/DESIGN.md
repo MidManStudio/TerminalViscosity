@@ -18,7 +18,9 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 
 **Locked.** The lab is one room of a whole building. The building has futuristic gate doors and corridors, a shop, a firing range or test ground, and a broker. For performance a place exists only while the player is in it, so the building needs culling and loading of places.
 
-**Open.** How places load and unload, how big each is, and how the player moves between them. Nothing of the building exists yet. The current lab room is the first room of it.
+**Built.** The building is the lab, a hallway 36 m long and 3 m wide, and three empty rooms off the hallway named after the shop, the firing range and the broker. Each is a scene of its own, so each exists only while the player is in it. A door is walked into: its panels slide apart as the player comes near, and going into its floor takes the screen black for a quarter of a second, lets the place go, makes the other and brings the screen back, with the player coming out of the door of the other place that leads back (`building.odin`). The lab keeps what is on its counters while the player is out through a door. The shop, the range and the broker have nothing in them. Not seen on a phone.
+
+**Open.** What is in the rooms and what each is for, how big each is, whether a door should be a vestibule that cycles with the load behind it and not a fade, and how much of a room is kept when the player leaves it.
 
 ## The economy
 

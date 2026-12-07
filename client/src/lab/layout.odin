@@ -57,6 +57,7 @@ Layout :: struct {
 	spawn:          Vec3, // where the player starts, eye height ignored
 	spawn_yaw:      f32,
 	xform:          Xform,
+	walk:           Rect, // the floor the player can walk on. All zero means the lab's own room
 }
 
 COLOR_FLOOR :: [4]u8{196, 204, 212, 255}
@@ -212,12 +213,15 @@ build :: proc(l: ^Layout) {
 	half_w := ROOM_W * 0.5
 	half_d := ROOM_D * 0.5
 	thick := f32(0.5)
+	shape := place_shape(.Lab)
 
 	add_box(l, {0, -thick * 0.5, 0}, {ROOM_W + 2 * thick, thick, ROOM_D + 2 * thick}, COLOR_FLOOR, 0, 1)
-	add_box(l, {0, ROOM_H * 0.5, -half_d - thick * 0.5}, {ROOM_W + 2 * thick, ROOM_H, thick}, COLOR_WALL)
-	add_box(l, {0, ROOM_H * 0.5, half_d + thick * 0.5}, {ROOM_W + 2 * thick, ROOM_H, thick}, COLOR_WALL)
-	add_box(l, {-half_w - thick * 0.5, ROOM_H * 0.5, 0}, {thick, ROOM_H, ROOM_D}, COLOR_WALL)
-	add_box(l, {half_w + thick * 0.5, ROOM_H * 0.5, 0}, {thick, ROOM_H, ROOM_D}, COLOR_WALL)
+	for side in Side {
+		add_wall(l, shape, side, COLOR_WALL) // the east wall has the door to the hallway in it
+	}
+	for i in 0 ..< shape.door_count {
+		add_doorway(l, shape, shape.doors[i])
+	}
 	add_box(l, {0, ROOM_H + thick * 0.5, 0}, {ROOM_W + 2 * thick, thick, ROOM_D + 2 * thick}, COLOR_CEILING)
 
 	// Four rows of light panels, flush with the ceiling.
@@ -235,4 +239,5 @@ build :: proc(l: ^Layout) {
 
 	l.spawn = {0, 0, 4.5}
 	l.spawn_yaw = 0
+	l.walk = place_walk(shape)
 }
