@@ -10,8 +10,9 @@ use tv_proto::wire::{
 };
 use tv_proto::{
     q_to_yaw, status_bit, yaw_to_q, BurstClass, DecodeError, Harm, StatusHit, BURST_KINDS,
-    BURST_KIND_FIRST, BURST_STATES, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS,
-    MAX_PAYLOAD_BYTES, MAX_PLAYERS,
+    BURST_KIND_FIRST, BURST_STATES, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD, BUTTON_DASH_LEFT,
+    BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS,
+    MAX_PAYLOAD_BYTES, MAX_PLAYERS, MOVE_DASHING, MOVE_JETTING,
 };
 
 fn recipe(n: usize) -> Recipe {
@@ -43,6 +44,9 @@ fn player(i: u8) -> PlayerState {
         yaw_q: (i as u16).wrapping_mul(8191),
         hp: i,
         statuses: i % 16,
+        moves: i % 4,
+        fuel_q: i.wrapping_mul(31),
+        dash_q: 255u8.wrapping_sub(i.wrapping_mul(7)),
     }
 }
 
@@ -491,7 +495,7 @@ fn a_snapshot_carries_the_statuses_and_refuses_bits_that_are_no_status() {
     assert_eq!(Snapshot::decode(&bytes), Ok(snap.clone()));
     // The header is 7 bytes, and then id, position, heading and hit points, and the statuses.
     assert_eq!(bytes[7 + 16], 0b1010);
-    assert_eq!(PLAYER_STATE_BYTES, 17);
+    assert_eq!(PLAYER_STATE_BYTES, 20);
     for bits in 0..=255u8 {
         let mut bad = bytes.clone();
         bad[7 + 16] = bits;
@@ -500,5 +504,71 @@ fn a_snapshot_carries_the_statuses_and_refuses_bits_that_are_no_status() {
             bits <= 0b1111,
             "bits {bits}"
         );
+    }
+}
+
+#[test]
+fn a_snapshot_carries_the_jetpack_and_dash_and_refuses_moves_that_are_no_move() {
+    let mut p = player(2);
+    p.moves = MOVE_JETTING | MOVE_DASHING;
+    p.fuel_q = 201;
+    p.dash_q = 77;
+    let snap = Snapshot {
+        tick: 1,
+        players: vec![p],
+        balloons: vec![],
+    };
+    let bytes = snap.encode().unwrap();
+    assert_eq!(Snapshot::decode(&bytes), Ok(snap.clone()));
+    // After the statuses come the moves, the fuel and the wait for the dash, in that order.
+    assert_eq!(bytes[7 + 17], 0b11);
+    assert_eq!(bytes[7 + 18], 201);
+    assert_eq!(bytes[7 + 19], 77);
+    assert_eq!(bytes.len(), SNAPSHOT_HEADER_BYTES + PLAYER_STATE_BYTES);
+    for bits in 0..=255u8 {
+        let mut bad = bytes.clone();
+        bad[7 + 17] = bits;
+        assert_eq!(Snapshot::decode(&bad).is_ok(), bits <= 0b11, "bits {bits}");
+    }
+}
+
+#[test]
+fn the_button_and_move_bits_are_one_bit_each_and_none_is_shared() {
+    let buttons = [
+        BUTTON_JUMP,
+        BUTTON_JET,
+        BUTTON_DASH_FORWARD,
+        BUTTON_DASH_BACK,
+        BUTTON_DASH_LEFT,
+        BUTTON_DASH_RIGHT,
+    ];
+    let mut seen = 0u8;
+    for b in buttons {
+        assert_eq!(b.count_ones(), 1);
+        assert_eq!(seen & b, 0, "bit {b} is used twice");
+        seen |= b;
+    }
+    assert_eq!(buttons, [1, 2, 4, 8, 16, 32]);
+    assert_eq!((MOVE_JETTING, MOVE_DASHING), (1, 2));
+}
+
+#[test]
+fn an_input_command_carries_every_button_bit_it_is_given() {
+    for buttons in [
+        0u8,
+        BUTTON_JET | BUTTON_JUMP,
+        BUTTON_DASH_LEFT,
+        0b0011_1111,
+        255,
+    ] {
+        let cmd = Command::Input {
+            forward: -127,
+            strafe: 127,
+            yaw_q: 4242,
+            buttons,
+        };
+        let bytes = cmd.encode();
+        assert_eq!(*bytes.last().unwrap(), buttons);
+        assert_eq!(Command::decode(&bytes), Ok(cmd));
     }
 }

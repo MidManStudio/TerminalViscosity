@@ -25,6 +25,7 @@ SWITCH_BUTTON :: 0
 THROW_BUTTON :: 1
 SLOT_BUTTON :: 2 // slot 0; the next slots follow it
 JUMP_BUTTON :: SLOT_BUTTON + carry.LOADOUT_SLOTS
+DASH_BUTTON :: JUMP_BUTTON + 1 // only on the screen while the stick has been out at the rim
 ARENA_SPLASH_SCALE :: f32(4) // bursts are drawn this many times the lab's size, or they are specks across the sand
 ARENA_BLAST_SHOWN_VOLATILITY :: f32(0.8) // an explosion is drawn as a blast of this volatility: the world does not work one out yet
 ARENA_CLOUD_SECONDS :: f32(4) // how long a cloud of gas is drawn for, which is only how it looks: it does nothing to a player
@@ -52,6 +53,8 @@ Arena :: struct {
 	table:       arena.Host,
 	look:        arena.Look,
 	controls:    Controls,
+	jump_tap:    arena.Jump_Tap, // tells a second tap of the jump button, held, which is the jetpack
+	dash_pad:    arena.Dash_Pad, // whether the dash button shows, and the way it dashes
 	slots:       [carry.LOADOUT_SLOTS]arena.Slot,
 	thrower:     arena.Thrower,
 	view:        Arena_View,
@@ -160,6 +163,19 @@ arena_burst :: proc(a: ^Arena, b: arena.Burst) {
 	}
 }
 
+// Fire under the feet of every player whose jetpack burns, and a puff of dust where a dash is going.
+arena_flames :: proc(a: ^Arena, view: ^arena.Match_View) {
+	for i in 0 ..< view.player_count {
+		p := view.players[i]
+		if arena.has_move(p, arena.MOVE_JETTING) {
+			effects.exhaust(&a.fx, p.pos + {0, 0.9, 0})
+		}
+		if arena.has_move(p, arena.MOVE_DASHING) {
+			effects.steam(&a.fx, p.pos + {0, 0.3, 0}, {1, 1, 1})
+		}
+	}
+}
+
 // Keeps each cloud of gas coming for its few seconds, and takes it away when they are up.
 arena_clouds_update :: proc(a: ^Arena, dt: f32) {
 	for i := 0; i < a.cloud_count; {
@@ -191,7 +207,9 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 
 	pointers: Pointers
 	platform_pointers(&pointers)
-	buttons := [JUMP_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h)}
+	// The dash button takes no finger while it is not on the screen: its box is then a point off the corner.
+	dash_box := arena.dash_pad_shown(a.dash_pad) ? arena_dash_button(w, h) : [4]f32{-1, -1, 0, 0}
+	buttons := [DASH_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h), dash_box}
 	controls_update(&a.controls, &pointers, w, h, buttons[:], 1 << THROW_BUTTON)
 	if button_pressed(&a.controls, SWITCH_BUTTON) {
 		game_switch(game, .Lab_Room)
@@ -216,6 +234,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	push := [2]f32{a.controls.stick.x, -a.controls.stick.y}
 	throw_down := button_held(&a.controls, THROW_BUTTON)
 	jump_down := button_held(&a.controls, JUMP_BUTTON)
+	dash_pressed := button_pressed(&a.controls, DASH_BUTTON)
 	when ODIN_PLATFORM_SUBTARGET != .Android {
 		if rl.IsKeyDown(.E) {
 			throw_down = true
@@ -244,11 +263,26 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		if rl.IsKeyDown(.A) || rl.IsKeyDown(.LEFT) {
 			push.x -= 1
 		}
+		// Shift dashes the way the keys push, which is at the rim whenever one is down.
+		if rl.IsKeyPressed(.LEFT_SHIFT) {
+			if dir, rim := arena.dash_of_stick(push / max(1, math.sqrt(push.x * push.x + push.y * push.y))); rim {
+				a.dash_pad.dir = dir
+				dash_pressed = true
+			}
+		}
 	}
 	if length := math.sqrt(push.x * push.x + push.y * push.y); length > 1 {
 		push /= length
 	}
-	arena.host_input(&a.table, {forward = push.y, strafe = push.x, yaw = a.look.yaw, jump = jump_down})
+	// Jumping and the jetpack: the second tap of the jump button, held, is the jetpack. The dash button asks for one
+	// dash, and only when the dash is ready, so a press on a dim button does nothing and nothing waits for later.
+	jump, jet := arena.jump_tap_update(&a.jump_tap, jump_down, dt)
+	dash := arena.Dash.None
+	if local, found := arena.view_player(arena.host_view(&a.table), arena.LOCAL_PLAYER); found && dash_pressed && arena.dash_ready(local) {
+		dash = a.dash_pad.dir
+	}
+	arena.dash_pad_update(&a.dash_pad, push, dt)
+	arena.host_input(&a.table, {forward = push.y, strafe = push.x, yaw = a.look.yaw, jump = jump, jet = jet, dash = dash})
 
 	// Throwing: holding charges the throw, and letting go throws it where the player looks. A player
 	// who is knocked out cannot, and a throw that was charging is let go of without throwing.
@@ -272,6 +306,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		arena_burst(a, view.bursts[i])
 	}
 	arena_watch_health(a, view)
+	arena_flames(a, view)
 
 	eye := Vec3{0, arena.EYE_HEIGHT, 0}
 	if p, found := arena.view_player(view, arena.LOCAL_PLAYER); found {
@@ -386,9 +421,9 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	size := max(i32(18), game.screen_h / 36)
 	draw_switch_button(w, h, "lab")
 	when ODIN_PLATFORM_SUBTARGET == .Android {
-		rl.DrawText("left thumb walks, right thumb drags to look, hold the round pad to charge and drag it to aim, let go to throw", 20, 20, size, {40, 52, 66, 255})
+		rl.DrawText("left thumb walks (all the way out shows dash), right thumb looks, round pad throws, tap jump twice and hold to fly", 20, 20, size, {40, 52, 66, 255})
 	} else {
-		rl.DrawText("WASD or arrows walk, drag the mouse to look, space jumps, hold E (or the round pad) and let go to throw, 1 2 3 choose", 20, 20, size, {40, 52, 66, 255})
+		rl.DrawText("WASD walk, shift dashes, mouse looks, space jumps (twice and hold to fly), E or the round pad throws, 1 2 3 choose", 20, 20, size, {40, 52, 66, 255})
 	}
 	rl.DrawFPS(20, 20 + size + 8)
 	if a.host != nil {
@@ -407,21 +442,27 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	down := arena_down(a)
 	choking := arena_statuses(a) & chemistry.status_bit(.Choking) != 0
 	draw_throw_button(w, h, &a.thrower, &a.slots, down || choking)
-	grounded := true
 	local_hp := arena.MAX_HEALTH
+	face, jump_usable, fuel, dash_ready := arena.Jump_Face.Jump, true, f32(1), true
 	if a.host != nil {
 		if p, found := arena.view_player(arena.host_view(&a.table), arena.LOCAL_PLAYER); found {
-			grounded = arena.on_floor(p)
 			local_hp = p.hp
+			face, jump_usable = arena.jump_face(p)
+			fuel = p.fuel
+			dash_ready = arena.dash_ready(p)
 		}
 	}
 	draw_health_bar(w, h, local_hp)
+	draw_fuel_bar(w, h, fuel)
 	draw_status_line(w, h, arena_statuses(a))
 	if down {
 		draw_text_centered("knocked out", i32(w * 0.5), i32(h * 0.38), size * 3, {235, 70, 60, 255})
 		draw_text_centered("back in a moment", i32(w * 0.5), i32(h * 0.38) + size * 3 + 8, size, {40, 52, 66, 255})
 	}
-	draw_arena_jump_button(w, h, !grounded || down)
+	draw_arena_jump_button(w, h, face, jump_usable)
+	if arena.dash_pad_shown(a.dash_pad) {
+		draw_arena_dash_button(w, h, a.dash_pad.dir, dash_ready)
+	}
 	if arena.slot_usable(&a.slots, a.thrower.selected) {
 		s := a.slots[a.thrower.selected]
 		line_buf: [96]u8

@@ -29,6 +29,7 @@ Local_Host :: struct {
 	player:     u8, // the player this client is
 	input:      arena.Input, // the latest stick and heading, sent again every tick
 	has_input:  bool,
+	dash:       arena.Dash, // a dash that was asked for and has not been sent yet: it goes out for one tick, then it is cleared
 	bots:       [MAX_BOTS]Host_Bot, // the stand-ins for other players, the first `bot_count` of them
 	bot_count:  int,
 	pending:    f32, // seconds of the frame clock not yet stepped
@@ -113,6 +114,9 @@ local_read :: proc(h: ^Local_Host, view: ^arena.Match_View) -> bool {
 			yaw = f32(p.yaw_mrad) * 0.001,
 			hp  = p.hp,
 			statuses = p.statuses,
+			moves = p.moves,
+			fuel = f32(p.fuel_q) / 255,
+			dash_wait = f32(p.dash_q) / 255,
 		}
 	}
 	view.balloon_count = int(bc)
@@ -133,7 +137,27 @@ local_read :: proc(h: ^Local_Host, view: ^arena.Match_View) -> bool {
 local_submit_input :: proc(data: rawptr, input: arena.Input) {
 	h := cast(^Local_Host)data
 	h.input = input
+	if input.dash != .None {
+		h.dash = input.dash
+	}
 	h.has_input = true
+}
+
+// The button bit of the buttons byte that asks for a dash the way `dash` says, or 0 for none.
+dash_button :: proc(dash: arena.Dash) -> u8 {
+	switch dash {
+	case .None:
+		return 0
+	case .Forward:
+		return TV_BUTTON_DASH_FORWARD
+	case .Back:
+		return TV_BUTTON_DASH_BACK
+	case .Left:
+		return TV_BUTTON_DASH_LEFT
+	case .Right:
+		return TV_BUTTON_DASH_RIGHT
+	}
+	return 0
 }
 
 // Sends an input for `player` to the world. Run once for every tick, so the world keeps walking
@@ -143,7 +167,13 @@ local_send :: proc(h: ^Local_Host, player: u8, input: arena.Input) {
 		return i8(clamp(math.round(v * 127), -127, 127))
 	}
 	cmd: [16]u8
-	buttons := input.jump ? TV_BUTTON_JUMP : 0
+	buttons := dash_button(input.dash)
+	if input.jump {
+		buttons |= TV_BUTTON_JUMP
+	}
+	if input.jet {
+		buttons |= TV_BUTTON_JET
+	}
 	n := tv_encode_input(stick(input.forward), stick(input.strafe), i32(math.round(input.yaw * 1000)), buttons, raw_data(cmd[:]), len(cmd))
 	if n > 0 {
 		tv_world_submit(h.world, player, raw_data(cmd[:]), u32(n))
@@ -152,7 +182,10 @@ local_send :: proc(h: ^Local_Host, player: u8, input: arena.Input) {
 
 local_send_input :: proc(h: ^Local_Host) {
 	if h.has_input {
-		local_send(h, h.player, h.input)
+		input := h.input
+		input.dash = h.dash
+		h.dash = .None
+		local_send(h, h.player, input)
 	}
 }
 

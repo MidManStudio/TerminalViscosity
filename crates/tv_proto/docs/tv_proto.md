@@ -24,6 +24,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 - The protocol version is 6. Version 2 added players to the snapshot, the input command, and the slot in a throw. Version 3 added the buttons byte to the input command, which a version 2 peer cannot read. Version 4 gave the byte of a player that version 2 reserved a meaning, hit points. The layout and the size of a snapshot did not change, but a version 3 peer would read the zero it sends as a player who is knocked out. Version 5 added the state and the kind of what a balloon becomes to a throw and to the burst event, which a version 4 peer cannot read. Version 6 added what a balloon does to a player (`Harm`) to a throw, and the statuses on a player to the snapshot, one byte more for each of the eight players, so the most that a snapshot holds is 1103 bytes. A version 5 peer cannot read either.
 - `MAX_CHAMBERS = 4` is a proposal. The design notes mention two-chamber and three-cell balloons, and four leaves room above that. Change it in this one place.
 
+`PROTOCOL_VERSION` is 7, for the three bytes a player has in a snapshot and the new button bits. The full snapshot of 8 players and 40 balloons is 1127 bytes, under the 1200 of `MAX_PAYLOAD_BYTES`.
+
 ### `codec.rs`
 **What it does:** `Writer` appends little-endian values, including one signed byte. `Reader` reads them with bounds checks. `DecodeError` and `EncodeError` describe failures.
 
@@ -51,6 +53,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 - The harm is worked out by the thrower's client from the whole mixture, for the same reason as what the balloon becomes: the world has no table of the compounds. A client that lies about its harm would have a balloon that does what it likes, and a server that does not trust its clients needs the table. The volatility of the thrower's word is added to the world's own, which is none yet, and so adds to the damage and the reach as the design says it should.
 - The statuses of a player are only their bits in the snapshot, and not how strong or how long: a client has no use for more than saying which are on, and the world has the rest. A player is one byte longer, and a snapshot of eight players and forty balloons is 1103 bytes, still inside the 1200 of a datagram.
 
+**The jetpack and the dash.** The `buttons` byte of an input has more bits: `BUTTON_JET` (2, the jetpack is held) and four dash bits, `BUTTON_DASH_FORWARD`, `BUTTON_DASH_BACK`, `BUTTON_DASH_LEFT` and `BUTTON_DASH_RIGHT` (4, 8, 16 and 32). A dash is one event and the client holds its bit for a single tick. A player in a snapshot has three more bytes: `moves` (`MOVE_JETTING` 1 and `MOVE_DASHING` 2, anything else is refused), `fuel_q` (0 empty to 255 full) and `dash_q` (the wait for the next dash, 255 just dashed down to 0 ready). `PLAYER_STATE_BYTES` is 20, and a full snapshot is 1127 bytes.
+
 ### `art.rs`
 **What it does:** `ArtCanvas`, a 256 by 256 canvas with a 16-colour palette, and its codec.
 
@@ -67,6 +71,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 **What it does:** Round trips for every message, including input with both signs, with no button, and with every bit of the buttons, and the heading helpers (wrapping, negative turns, and a round trip of the wire value), the 1200-byte snapshot budget with 8 players and 40 balloons, rejection of every truncated prefix of a throw, an input, and a snapshot, bad tags, bad player and balloon counts, trailing bytes, and 20,000 pseudo-random inputs that must never panic. A throw and a burst carry what the balloon becomes and it comes back, in the bytes it should be in. Every pair of state and kind, 65,536 of them, is valid only if the kind is one of the state's (5, 4 and 6 kinds), and a throw or a burst with a pair that does not go together is refused by the decoder. The harm of a throw comes back in the bytes it should be in, a status that does not exist is refused in either of its two places, every kind of status has a bit and none has none, and a snapshot carries the statuses of a player and refuses a byte with a bit that is no status, for every byte there is.
 
 The hit points of every player in a snapshot round trip, along with the rest of the player state.
+
+The jetpack and dash tests check that a snapshot carries the moves, the fuel and the wait for the dash in that order after the statuses and refuses move bits that mean nothing, that the six button bits and two move bits are one bit each with none shared, and that an input command carries every button bit it is given.
 
 ### `art_tests.rs`
 **What it does:** Round trips for blank, noisy, and hand-drawn canvases, the raw-size upper bound, malformed RLE input, and pseudo-random input that must never panic.
@@ -88,6 +94,13 @@ The hit points of every player in a snapshot round trip, along with the rest of 
 - A test helper in `wire_tests.rs`, `player`, multiplied the index of a player by 8191 in 16 bits and overflowed for the 99th player, which a debug build panics on. `oversized_snapshot_is_refused` failed because of it on the unchanged HEAD, before anything of version 5. It wraps now, as a release build always did, and the test is not changed otherwise.
 - Checked with 25 deliberate changes to the burst class in `wire.rs`, `world.rs` and `lib.rs` of `tv_ffi`, one at a time, running every test of the workspace each time: all were caught. A first run of 27 left two alive, because the conditions they changed were redundant: the kind being under 15 when it is in the range of its state, and hashing the state when the kind says it. Both conditions were taken out and the run was done again from the start.
 - Version 6 was written for the damage and statuses of balloons. The test of a throw with five chambers, `bad_tags_and_counts_are_rejected`, builds its bytes by hand and had to change a second time: it takes a valid throw now and sets the count, so that it does not have to be rewritten for the next field.
+- Protocol 7: a player in a snapshot has `moves`, `fuel_q` and `dash_q`, and the button bits of the jetpack and the dash are new. The test helper that builds a player computed `255 - i * 7` and overflowed for the 40 players of the oversized-snapshot test, which a first run caught. It now wraps.
 
 ### `art.rs`
 - None recorded yet.
+
+### `lib.rs`
+- `PROTOCOL_VERSION` 7 and the new snapshot size in the comment of `MAX_BALLOONS_PER_SNAPSHOT`: 7 + 8 * 20 + 40 * 24 = 1127.
+
+### `wire_tests.rs`
+- Three tests are new, see above, and the snapshot tests build a player with the new fields.

@@ -95,6 +95,7 @@ selftest :: proc() -> int {
 	selftest_wall_things(&failures)
 	selftest_burst_class(&failures)
 	selftest_building(&failures)
+	selftest_moves(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -539,7 +540,7 @@ selftest_arena_layout :: proc(failures: ^int) {
 	all_on, none_over, round_ok := true, true, true
 	for s in screens {
 		w, h := s.x, s.y
-		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h)}
+		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h), arena_dash_button(w, h), fuel_bar(w, h)}
 		for b, i in boxes {
 			if !box_on_screen(b, w, h) {
 				all_on = false
@@ -1137,4 +1138,76 @@ selftest_building :: proc(failures: ^int) {
 	door, right := game_take_arrival(&g, .Hallway)
 	_, twice := game_take_arrival(&g, .Hallway)
 	check(failures, !wrong && right && door == 0 && !twice, "the arrival is given to the place it is for, and only once")
+}
+
+// The jetpack and the dash through the local host: a held jet lifts the player and burns fuel, and a dash that is asked
+// for in a frame that has no tick is kept until a tick can send it, for one tick.
+selftest_moves :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+
+	check(failures, arena.MOVE_JETTING == TV_MOVE_JETTING && arena.MOVE_DASHING == TV_MOVE_DASHING, "the move bits are the library's")
+	check(failures, dash_button(.None) == 0 && dash_button(.Forward) == TV_BUTTON_DASH_FORWARD && dash_button(.Back) == TV_BUTTON_DASH_BACK, "the dash buttons are the library's, forward and back")
+	check(failures, dash_button(.Left) == TV_BUTTON_DASH_LEFT && dash_button(.Right) == TV_BUTTON_DASH_RIGHT, "and left and right")
+
+	h := local_host_new(31, arena.LOCAL_PLAYER)
+	check(failures, h != nil, "a match starts for the jetpack")
+	if h == nil {
+		return
+	}
+	defer local_host_free(h)
+	host := local_host_table(h)
+	for _ in 0 ..< 60 {
+		arena.host_input(&host, {jump = true, jet = true})
+		arena.host_step(&host, TICK_DT)
+	}
+	p, _ := arena.view_player(arena.host_view(&host), arena.LOCAL_PLAYER)
+	check(failures, p.pos.y > 2.5 && arena.has_move(p, arena.MOVE_JETTING), "a held jetpack lifts the player and the view says it burns")
+	check(failures, p.fuel > 0.6 && p.fuel < 0.72, "and a second of it takes a third of the tank")
+	for _ in 0 ..< 400 {
+		arena.host_input(&host, {})
+		arena.host_step(&host, TICK_DT)
+	}
+	p, _ = arena.view_player(arena.host_view(&host), arena.LOCAL_PLAYER)
+	check(failures, p.pos.y == 0 && p.fuel == 1 && !arena.has_move(p, arena.MOVE_JETTING), "let go, the player lands and the tank fills again")
+
+	d := local_host_new(32, arena.LOCAL_PLAYER)
+	check(failures, d != nil, "a match starts for the dash")
+	if d == nil {
+		return
+	}
+	defer local_host_free(d)
+	dash := local_host_table(d)
+	check(failures, arena.dash_ready(first_player(&dash)), "the dash is ready at the start")
+	// The frame asks for a dash and has no tick, the next frame asks for nothing and has one.
+	arena.host_input(&dash, {dash = .Right})
+	arena.host_step(&dash, 0.001)
+	arena.host_input(&dash, {})
+	arena.host_step(&dash, TICK_DT)
+	p = first_player(&dash)
+	check(failures, arena.has_move(p, arena.MOVE_DASHING) && p.dash_wait == 1, "a dash asked for in a frame without a tick goes out with the next tick")
+	for _ in 0 ..< 30 {
+		arena.host_input(&dash, {})
+		arena.host_step(&dash, TICK_DT)
+	}
+	p = first_player(&dash)
+	check(failures, abs(p.pos.x - 2.4) < 0.1 && abs(p.pos.z - 14) < 0.001, "it went 2.4 m to the right, once")
+	check(failures, !arena.dash_ready(p) && p.dash_wait > 0.4 && p.dash_wait < 0.6, "and the dash waits")
+	for _ in 0 ..< 50 {
+		arena.host_input(&dash, {})
+		arena.host_step(&dash, TICK_DT)
+	}
+	p = first_player(&dash)
+	check(failures, arena.dash_ready(p) && abs(p.pos.x - 2.4) < 0.1, "the wait is over after 80 ticks and the dash was sent once, not again on every tick")
+}
+
+first_player :: proc(h: ^arena.Host) -> arena.Player_View {
+	p, _ := arena.view_player(arena.host_view(h), arena.LOCAL_PLAYER)
+	return p
 }

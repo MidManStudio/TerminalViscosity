@@ -6,13 +6,16 @@
 //! World tests: determinism, players walking, balloon flight, rejected commands, and the
 //! snapshot budget.
 use tv_proto::{
-    Chamber, Command, Event, Recipe, Snapshot, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH,
-    MAX_PAYLOAD_BYTES, MAX_PLAYERS,
+    Chamber, Command, Event, Recipe, Snapshot, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD,
+    BUTTON_DASH_LEFT, BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT,
+    MAX_HEALTH, MAX_PAYLOAD_BYTES, MAX_PLAYERS, MOVE_DASHING, MOVE_JETTING, STATUS_DROWSY,
 };
 use tv_sim::testkit::{scripted_commands, synthetic_chem};
 use tv_sim::{
     ChemBackend, NullChem, Outcome, SplitMix64, TableChem, World, ARENA_RADIUS_M, DAMAGE_BASE_HP,
-    INPUT_TIMEOUT_TICKS, JUMP_SPEED_MS, PLAYER_RADIUS_M, RESPAWN_TICKS, TICK_HZ, WALK_SPEED_MS,
+    DASH_COOLDOWN_TICKS, DASH_SPEED_MS, DASH_TICKS, INPUT_TIMEOUT_TICKS, JET_ACCEL_MS2,
+    JET_CEILING_M, JET_CLIMB_MS, JET_FUEL_SECONDS, JET_RECHARGE_SECONDS, JUMP_SPEED_MS,
+    PLAYER_RADIUS_M, RESPAWN_TICKS, TICK_HZ, WALK_SPEED_MS,
 };
 
 fn simple_recipe() -> Recipe {
@@ -1586,4 +1589,411 @@ fn the_state_hash_sees_the_part_of_a_hit_point_that_a_status_has_taken() {
     let (hp_b, st_b, hash_b) = run(140);
     assert_eq!((hp_a, st_a), (hp_b, st_b), "the same to a player");
     assert_ne!(hash_a, hash_b, "and not the same world");
+}
+
+// ---- the jetpack and the dash
+
+/// A player standing where they are, facing -z, with these buttons held.
+fn hold(buttons: u8) -> Command {
+    hold_facing(buttons, 0)
+}
+
+fn hold_facing(buttons: u8, yaw_q: u16) -> Command {
+    Command::Input {
+        forward: 0,
+        strafe: 0,
+        yaw_q,
+        buttons,
+    }
+}
+
+fn state_of<C: ChemBackend>(w: &World<C>, id: u8) -> tv_proto::PlayerState {
+    w.snapshot()
+        .players
+        .into_iter()
+        .find(|p| p.id == id)
+        .expect("player has not joined")
+}
+
+/// Player 0 alone, holding `buttons` for `ticks` ticks.
+fn held_for(buttons: u8, ticks: u32) -> World<NullChem> {
+    let mut w = World::new(0, NullChem);
+    for _ in 0..ticks {
+        w.step(&[(0, hold(buttons))]);
+    }
+    w
+}
+
+/// How far the player has gone from the spawn point of player 0, (0, 14 m), in millimetres.
+fn gone(w: &World<NullChem>) -> [i32; 2] {
+    let [x, z] = at(w, 0);
+    [x, z - 14_000]
+}
+
+fn near(a: i32, b: i32, within: i32) -> bool {
+    (a - b).abs() <= within
+}
+
+#[test]
+fn the_jetpack_numbers_are_the_ones_the_notes_say() {
+    assert_eq!(JET_FUEL_SECONDS, 3.0);
+    assert_eq!(JET_RECHARGE_SECONDS, 2.5);
+    assert_eq!(JET_ACCEL_MS2, 18.0);
+    assert_eq!(JET_CLIMB_MS, 4.0);
+    assert_eq!(JET_CEILING_M, 8.0);
+    assert_eq!(DASH_SPEED_MS, 12.0);
+    assert_eq!((DASH_TICKS, DASH_COOLDOWN_TICKS), (12, 72));
+}
+
+#[test]
+fn the_jetpack_lifts_a_player_who_holds_it_and_burns_fuel_as_it_does() {
+    // From the floor, with no jump: half a second of climbing speeding up, then the climb speed.
+    let w = held_for(BUTTON_JET, 30);
+    assert!(near(height(&w, 0), 1056, 40), "{}", height(&w, 0));
+    let w = held_for(BUTTON_JET, 60);
+    assert!(near(height(&w, 0), 3056, 40), "{}", height(&w, 0));
+    let p = state_of(&w, 0);
+    assert_eq!(p.moves, MOVE_JETTING);
+    // A third of the tank in a second: 255 * (1 - 60 / 180) is 170.
+    assert!(near(p.fuel_q as i32, 170, 1), "{}", p.fuel_q);
+}
+
+#[test]
+fn the_jetpack_climbs_no_faster_than_its_climb_speed() {
+    let a = height(&held_for(BUTTON_JET, 100), 0);
+    let b = height(&held_for(BUTTON_JET, 101), 0);
+    // 4 m a second is 66.7 mm a tick.
+    assert!(near(b - a, 67, 2), "climbed {} mm in a tick", b - a);
+}
+
+#[test]
+fn a_jump_without_the_jetpack_burns_no_fuel_and_does_not_burn() {
+    let w = held_for(BUTTON_JUMP, 30);
+    let p = state_of(&w, 0);
+    assert_eq!((p.moves, p.fuel_q), (0, 255));
+    assert!(p.pos_mm[1] < 500, "a plain jump stays low: {}", p.pos_mm[1]);
+}
+
+#[test]
+fn the_jetpack_stops_when_the_button_is_let_go_and_the_tank_keeps_its_fuel_in_the_air() {
+    let mut w = held_for(BUTTON_JET, 60);
+    let mut last = state_of(&w, 0).fuel_q;
+    assert!(near(last as i32, 170, 1));
+    // Let go: the player coasts, falls, and the tank does not fill while their feet are off the floor.
+    let mut ticks = 0;
+    while height(&w, 0) > 0 {
+        w.step(&[(0, hold(0))]);
+        let p = state_of(&w, 0);
+        assert_eq!(p.moves & MOVE_JETTING, 0);
+        assert_eq!(p.fuel_q, last, "no fuel comes back in the air");
+        last = p.fuel_q;
+        ticks += 1;
+        assert!(ticks < 300, "never came down");
+    }
+    // On the floor it fills: 2.5 s for the whole tank, so 50 ticks for the last third.
+    for _ in 0..25 {
+        w.step(&[(0, hold(0))]);
+    }
+    assert!(
+        near(state_of(&w, 0).fuel_q as i32, 213, 3),
+        "{}",
+        state_of(&w, 0).fuel_q
+    );
+    for _ in 0..35 {
+        w.step(&[(0, hold(0))]);
+    }
+    assert_eq!(state_of(&w, 0).fuel_q, 255);
+}
+
+#[test]
+fn the_jetpack_stops_pushing_at_the_ceiling_and_runs_dry_on_a_long_hold() {
+    let mut w = World::new(0, NullChem);
+    let mut top = 0;
+    for _ in 0..240 {
+        w.step(&[(0, hold(BUTTON_JET))]);
+        top = top.max(height(&w, 0));
+    }
+    // It pushes up to 8 m and coasts a little past it on the climb speed.
+    assert!(top > 8000 && top < 8950, "top was {top}");
+    assert_eq!(state_of(&w, 0).fuel_q, 0, "the tank is empty");
+    // With an empty tank the held button does nothing and the player comes down.
+    let mut ticks = 0;
+    while height(&w, 0) > 0 {
+        w.step(&[(0, hold(BUTTON_JET))]);
+        assert_eq!(state_of(&w, 0).moves & MOVE_JETTING, 0);
+        ticks += 1;
+        assert!(ticks < 300, "never came down");
+    }
+}
+
+#[test]
+fn a_knocked_out_player_cannot_fly_or_dash() {
+    let mut w = face_off();
+    hit_times(&mut w, 5);
+    let before = at(&w, 4);
+    let all = BUTTON_JET | BUTTON_JUMP | BUTTON_DASH_FORWARD;
+    for _ in 0..30 {
+        w.step(&[(0, stand(0)), (4, hold_facing(all, 32_768))]);
+        assert_eq!(height(&w, 4), 0);
+        assert_eq!(state_of(&w, 4).moves, 0);
+    }
+    assert_eq!(at(&w, 4), before);
+}
+
+#[test]
+fn a_dash_goes_two_and_a_half_metres_less_a_tenth_the_way_the_button_says() {
+    // Facing -z from (0, 14 m): forward is -z, back is +z, left is -x, right is +x. 12 ticks of 0.2 m.
+    for (button, want) in [
+        (BUTTON_DASH_FORWARD, [0, -2400]),
+        (BUTTON_DASH_BACK, [0, 2400]),
+        (BUTTON_DASH_LEFT, [-2400, 0]),
+        (BUTTON_DASH_RIGHT, [2400, 0]),
+    ] {
+        let mut w = World::new(0, NullChem);
+        w.step(&[(0, hold(button))]);
+        for _ in 0..DASH_TICKS - 1 {
+            w.step(&[(0, hold(0))]);
+        }
+        let [x, z] = gone(&w);
+        assert!(
+            near(x, want[0], 3) && near(z, want[1], 3),
+            "button {button}: went ({x}, {z})"
+        );
+    }
+}
+
+#[test]
+fn a_dash_follows_where_the_player_faces() {
+    // A quarter turn faces +x, a half turn faces +z.
+    for (yaw_q, want) in [
+        (16_384u16, [2400, 0]),
+        (32_768, [0, 2400]),
+        (49_152, [-2400, 0]),
+    ] {
+        let mut w = World::new(0, NullChem);
+        w.step(&[(0, hold_facing(BUTTON_DASH_FORWARD, yaw_q))]);
+        for _ in 0..DASH_TICKS - 1 {
+            w.step(&[(0, hold_facing(0, yaw_q))]);
+        }
+        let [x, z] = gone(&w);
+        assert!(
+            near(x, want[0], 3) && near(z, want[1], 3),
+            "yaw {yaw_q}: ({x}, {z})"
+        );
+    }
+}
+
+#[test]
+fn a_dash_to_the_side_or_back_follows_the_heading_too() {
+    // A quarter turn faces +x, so the right hand is +z, the left hand is -z and back is -x.
+    for (button, want) in [
+        (BUTTON_DASH_RIGHT, [0, 2400]),
+        (BUTTON_DASH_LEFT, [0, -2400]),
+        (BUTTON_DASH_BACK, [-2400, 0]),
+        (BUTTON_DASH_FORWARD, [2400, 0]),
+    ] {
+        let mut w = World::new(0, NullChem);
+        w.step(&[(0, hold_facing(button, 16_384))]);
+        for _ in 0..DASH_TICKS - 1 {
+            w.step(&[(0, hold_facing(0, 16_384))]);
+        }
+        let [x, z] = gone(&w);
+        assert!(
+            near(x, want[0], 3) && near(z, want[1], 3),
+            "button {button}: ({x}, {z})"
+        );
+    }
+}
+
+#[test]
+fn the_fuel_byte_is_rounded_and_not_cut() {
+    // One tick of the jetpack takes 1/180 of the tank: 253.58 of 255, which rounds to 254.
+    let w = held_for(BUTTON_JET, 1);
+    assert_eq!(state_of(&w, 0).fuel_q, 254);
+}
+
+#[test]
+fn a_dash_that_began_goes_on_after_the_button_is_let_go_and_then_stops() {
+    let mut w = World::new(0, NullChem);
+    w.step(&[(0, hold(BUTTON_DASH_RIGHT))]);
+    let mut at12 = 0;
+    for t in 1..40 {
+        w.step(&[(0, hold(0))]);
+        if t == DASH_TICKS as i32 - 1 {
+            at12 = gone(&w)[0];
+        }
+    }
+    assert!(near(at12, 2400, 3), "{at12}");
+    assert_eq!(gone(&w)[0], at12, "it stopped after its 12 ticks");
+}
+
+#[test]
+fn a_dash_is_not_faster_along_a_diagonal_and_opposite_buttons_cancel() {
+    let mut w = World::new(0, NullChem);
+    w.step(&[(0, hold(BUTTON_DASH_FORWARD | BUTTON_DASH_RIGHT))]);
+    for _ in 0..DASH_TICKS - 1 {
+        w.step(&[(0, hold(0))]);
+    }
+    let [x, z] = gone(&w);
+    assert!(near(x, 1697, 4) && near(z, -1697, 4), "({x}, {z})");
+    for pair in [
+        BUTTON_DASH_FORWARD | BUTTON_DASH_BACK,
+        BUTTON_DASH_LEFT | BUTTON_DASH_RIGHT,
+        BUTTON_DASH_FORWARD | BUTTON_DASH_BACK | BUTTON_DASH_LEFT | BUTTON_DASH_RIGHT,
+    ] {
+        let w = held_for(pair, 20);
+        assert_eq!(gone(&w), [0, 0], "buttons {pair}");
+        assert_eq!(state_of(&w, 0).dash_q, 0, "no dash, so no wait");
+    }
+}
+
+#[test]
+fn a_second_dash_waits_for_the_cooldown() {
+    let mut w = World::new(0, NullChem);
+    w.step(&[(0, hold(BUTTON_DASH_RIGHT))]);
+    // Forward is held from the next tick on, and does nothing until 72 ticks after the first dash began.
+    for _ in 1..DASH_COOLDOWN_TICKS {
+        w.step(&[(0, hold(BUTTON_DASH_FORWARD))]);
+    }
+    let [x, z] = gone(&w);
+    assert!(
+        near(x, 2400, 3) && z == 0,
+        "({x}, {z}) before the wait is over"
+    );
+    assert_ne!(state_of(&w, 0).dash_q, 0);
+    w.step(&[(0, hold(BUTTON_DASH_FORWARD))]);
+    assert_eq!(state_of(&w, 0).dash_q, 255, "the second dash has begun");
+    for _ in 0..DASH_TICKS - 1 {
+        w.step(&[(0, hold(0))]);
+    }
+    let [x, z] = gone(&w);
+    assert!(near(x, 2400, 3) && near(z, -2400, 3), "({x}, {z}) after it");
+}
+
+#[test]
+fn the_wait_for_the_dash_runs_down_from_255_to_ready() {
+    let mut w = World::new(0, NullChem);
+    assert!(w.join(0));
+    assert_eq!(state_of(&w, 0).dash_q, 0);
+    w.step(&[(0, hold(BUTTON_DASH_LEFT))]);
+    assert_eq!(state_of(&w, 0).dash_q, 255);
+    for _ in 1..36 {
+        w.step(&[(0, hold(0))]);
+    }
+    assert_eq!(
+        state_of(&w, 0).dash_q,
+        132,
+        "37 ticks left of 72 is 131.04 of 255, rounded up"
+    );
+    for _ in 36..=DASH_COOLDOWN_TICKS {
+        assert_ne!(state_of(&w, 0).dash_q, 0, "not ready yet");
+        w.step(&[(0, hold(0))]);
+    }
+    assert_eq!(state_of(&w, 0).dash_q, 0, "ready on the 72nd tick");
+}
+
+#[test]
+fn the_snapshot_says_a_player_is_dashing_for_exactly_the_ticks_of_the_dash() {
+    let mut w = World::new(0, NullChem);
+    let mut dashing = 0;
+    for t in 0..100 {
+        let b = if t == 0 { BUTTON_DASH_RIGHT } else { 0 };
+        w.step(&[(0, hold(b))]);
+        let m = state_of(&w, 0).moves;
+        assert_eq!(m & MOVE_JETTING, 0);
+        dashing += (m & MOVE_DASHING != 0) as u32;
+    }
+    assert_eq!(dashing, DASH_TICKS as u32);
+}
+
+#[test]
+fn a_dash_in_the_air_keeps_the_arc_of_the_jump_and_goes_as_far() {
+    let mut with = World::new(0, NullChem);
+    let mut without = World::new(0, NullChem);
+    for t in 0..40 {
+        let b = if t == 5 {
+            BUTTON_JUMP | BUTTON_DASH_RIGHT
+        } else {
+            BUTTON_JUMP
+        };
+        with.step(&[(0, hold(b))]);
+        without.step(&[(0, hold(BUTTON_JUMP))]);
+        assert_eq!(height(&with, 0), height(&without, 0), "tick {t}");
+    }
+    assert!(near(gone(&with)[0], 2400, 3));
+    assert_eq!(gone(&without)[0], 0);
+}
+
+#[test]
+fn a_dash_stops_at_the_wall_of_the_arena() {
+    let mut w = World::new(0, NullChem);
+    let limit = ((ARENA_RADIUS_M - PLAYER_RADIUS_M) * 1000.0) as i32;
+    for round in 0..4 {
+        for t in 0..DASH_COOLDOWN_TICKS {
+            let b = if t == 0 { BUTTON_DASH_BACK } else { 0 };
+            w.step(&[(0, hold(b))]);
+            assert!(at(&w, 0)[1] <= limit + 2, "round {round}, tick {t}");
+        }
+    }
+    assert!(near(at(&w, 0)[1], limit, 3), "{}", at(&w, 0)[1]);
+}
+
+#[test]
+fn a_drowsy_player_dashes_slower_by_the_same_half() {
+    let dash_from = |mut w: World<NullChem>| {
+        let from = at(&w, 4);
+        w.step(&[(0, stand(0)), (4, hold_facing(BUTTON_DASH_FORWARD, 32_768))]);
+        for _ in 1..DASH_TICKS {
+            w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        }
+        at(&w, 4)[1] - from[1]
+    };
+    let drowsy = splash(harm(0, [hit(STATUS_DROWSY, 255, 100), NO_STATUS]));
+    assert!(near(dash_from(face_off()), 2400, 3));
+    assert!(near(dash_from(drowsy), 1200, 3));
+}
+
+#[test]
+fn the_state_hash_sees_the_fuel_and_the_wait_for_the_dash() {
+    // Fuel only: one world burned some on the way up and is back on the floor, the other stood still.
+    let mut burned = held_for(BUTTON_JET, 60);
+    let mut rested = held_for(0, 60);
+    for _ in 0..80 {
+        burned.step(&[(0, hold(0))]);
+        rested.step(&[(0, hold(0))]);
+    }
+    assert_eq!((height(&burned, 0), height(&rested, 0)), (0, 0));
+    assert_ne!(state_of(&burned, 0).fuel_q, state_of(&rested, 0).fuel_q);
+    assert_ne!(burned.state_hash(), rested.state_hash());
+    // The wait for the dash only: both are done dashing right, one began a tick later than the other.
+    let after = |first: u32| {
+        let mut w = World::new(0, NullChem);
+        for t in 0..14 {
+            let b = if t == first { BUTTON_DASH_RIGHT } else { 0 };
+            w.step(&[(0, hold(b))]);
+        }
+        w
+    };
+    let (a, b) = (after(0), after(1));
+    assert_eq!(at(&a, 0), at(&b, 0));
+    assert_ne!(state_of(&a, 0).dash_q, state_of(&b, 0).dash_q);
+    assert_ne!(a.state_hash(), b.state_hash());
+}
+
+#[test]
+fn the_tank_never_holds_more_than_full() {
+    // Ten seconds of standing on the floor, then a second of the jetpack: a third of one tank, not of more.
+    let mut w = World::new(0, NullChem);
+    for _ in 0..600 {
+        w.step(&[(0, hold(0))]);
+    }
+    assert_eq!(state_of(&w, 0).fuel_q, 255);
+    for _ in 0..60 {
+        w.step(&[(0, hold(BUTTON_JET))]);
+    }
+    assert!(
+        near(state_of(&w, 0).fuel_q as i32, 170, 1),
+        "{}",
+        state_of(&w, 0).fuel_q
+    );
 }

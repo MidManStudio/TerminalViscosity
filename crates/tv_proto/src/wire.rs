@@ -24,13 +24,30 @@ const TAG_CMD_INPUT: u8 = 0x11;
 
 /// A bit of the `buttons` byte of an input command: the jump button is held.
 pub const BUTTON_JUMP: u8 = 1;
+/// A bit of the `buttons` byte: the jetpack is held, which the client asks for by a second tap of the jump button
+/// that is not let go. Flying needs fuel, and the simulation does not read this bit without it.
+pub const BUTTON_JET: u8 = 2;
+/// A bit of the `buttons` byte: dash forward, the way the player faces. A dash is one event, and the client holds
+/// its bit for a single tick.
+pub const BUTTON_DASH_FORWARD: u8 = 4;
+/// A bit of the `buttons` byte: dash backward.
+pub const BUTTON_DASH_BACK: u8 = 8;
+/// A bit of the `buttons` byte: dash to the left.
+pub const BUTTON_DASH_LEFT: u8 = 16;
+/// A bit of the `buttons` byte: dash to the right.
+pub const BUTTON_DASH_RIGHT: u8 = 32;
+
+/// A bit of the `moves` byte of a player in a snapshot: the jetpack is burning.
+pub const MOVE_JETTING: u8 = 1;
+/// A bit of the `moves` byte: the player is in a dash.
+pub const MOVE_DASHING: u8 = 2;
 const TAG_EVT_DETONATE: u8 = 0x20;
 const TAG_EVENT_LIST: u8 = 0x21;
 
 /// Bytes one balloon occupies inside a snapshot.
 pub const BALLOON_STATE_BYTES: usize = 24;
 /// Bytes one player occupies inside a snapshot.
-pub const PLAYER_STATE_BYTES: usize = 17;
+pub const PLAYER_STATE_BYTES: usize = 20;
 /// Bytes of snapshot header (tag, tick, player count, balloon count).
 pub const SNAPSHOT_HEADER_BYTES: usize = 7;
 
@@ -478,6 +495,12 @@ pub struct PlayerState {
     pub hp: u8,
     /// The statuses on the player, one bit each, see [`status_bit`].
     pub statuses: u8,
+    /// What the jetpack is doing, one bit each, see [`MOVE_JETTING`]. Bits nobody has given a meaning are refused.
+    pub moves: u8,
+    /// Fuel left in the jetpack, from 0 (empty) to 255 (full).
+    pub fuel_q: u8,
+    /// How much of the dash wait is left, from 0 (ready to dash) to 255 (just dashed).
+    pub dash_q: u8,
 }
 
 /// Authoritative world state sent at the snapshot rate.
@@ -523,6 +546,9 @@ impl Snapshot {
             w.u16(p.yaw_q);
             w.u8(p.hp);
             w.u8(p.statuses);
+            w.u8(p.moves);
+            w.u8(p.fuel_q);
+            w.u8(p.dash_q);
         }
         for b in &self.balloons {
             w.u16(b.id);
@@ -575,6 +601,15 @@ impl Snapshot {
                     }
                     bits
                 },
+                moves: {
+                    let bits = r.u8()?;
+                    if bits > MOVE_JETTING | MOVE_DASHING {
+                        return Err(DecodeError::BadValue("player moves"));
+                    }
+                    bits
+                },
+                fuel_q: r.u8()?,
+                dash_q: r.u8()?,
             });
         }
         let mut balloons = Vec::with_capacity(n);

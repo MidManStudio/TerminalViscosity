@@ -16,19 +16,20 @@ pub use codec::DecodeError;
 pub use wire::{
     q_to_yaw, status_bit, yaw_to_q, BalloonId, BalloonState, BurstClass, Chamber, Command,
     CompoundId, Event, Harm, PlayerId, PlayerState, Recipe, Snapshot, StatusHit, BURST_KINDS,
-    BURST_KIND_FIRST, BURST_STATES, BUTTON_JUMP, MAX_STATUSES, STATUS_BURNING, STATUS_CHOKING,
-    STATUS_CORRODING, STATUS_DROWSY, STATUS_KINDS, STATUS_NONE,
+    BURST_KIND_FIRST, BURST_STATES, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD, BUTTON_DASH_LEFT,
+    BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, MAX_STATUSES, MOVE_DASHING, MOVE_JETTING,
+    STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY, STATUS_KINDS, STATUS_NONE,
 };
 
 /// Bumped whenever an encoded layout changes.
-pub const PROTOCOL_VERSION: u16 = 6;
+pub const PROTOCOL_VERSION: u16 = 7;
 
 /// Largest datagram payload the snapshot encoder is allowed to produce.
 /// 1200 bytes stays under the usual path MTU once IP and UDP/QUIC headers are added.
 pub const MAX_PAYLOAD_BYTES: usize = 1200;
 
 /// Most balloons that fit in one snapshot datagram next to a full player list:
-/// 7 header bytes + 8 players * 17 + 40 balloons * 24 = 1103 bytes.
+/// 7 header bytes + 8 players * 20 + 40 balloons * 24 = 1127 bytes.
 pub const MAX_BALLOONS_PER_SNAPSHOT: usize = 40;
 
 /// Most players one match holds, and so the most in one snapshot.

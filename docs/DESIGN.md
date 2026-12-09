@@ -32,9 +32,11 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 
 **Locked.** The player carries a basket of balloons in the left hand and throws with the right. Throwing needs aim assist. There is no slide. Movement is stepping left, right, forward and back, in the manner of shadow boxing, because a jetpack is planned. The jetpack gives quick dashes on the ground and manoeuvres in the air. Special launchers for balloons are planned as well, a slingshot and a lancer gun. Dying must be much easier in the lab than in the arena: nothing heals by itself, toxic chemicals kill slowly, and the player has to go and heal up by hand.
 
-**Built.** In the arena: walking, jumping, a charged throw, hit points, knock-out and three bots. In the lab: hit points that come back by themselves after 4 s without a hit, at 8 a second (`health.odin`), and a first aid cabinet that restores full health at once, with a 30 s wait before it can be used again (`gear.odin`). The owner's rule above replaces the healing by itself, and it has not been changed yet.
+**Locked, the controls of the jetpack and the dash.** The jetpack is a second tap of the jump button that is held. The dash is a button of its own that shows up from the walking stick: when the stick is dragged all the way out in a direction, a button appears, and pressing it dashes that way.
 
-**Not built.** The basket, aim assist, the dash, the jetpack, the launchers, and the slow poison of the lab.
+**Built.** In the arena: walking, jumping, a charged throw, hit points, knock-out and three bots, a jetpack and a dash with the controls above. The jetpack climbs while the second tap is held, on a tank of fuel that burns while it pushes and fills on the floor, with a thin fuel bar on the screen and fire under the feet of whoever burns. The dash goes forward, back, left or right as the stick pointed, on the ground or in the air, for 2.4 m, with a wait before the next one, and its button is bright when a dash can start and dim while it waits. In the lab: hit points that come back by themselves after 4 s without a hit, at 8 a second (`health.odin`), and a first aid cabinet that restores full health at once, with a 30 s wait before it can be used again (`gear.odin`). The owner's rule above replaces the healing by itself, and it has not been changed yet.
+
+**Not built.** The basket, aim assist, the launchers, and the slow poison of the lab. The jetpack only climbs: steering in the air is the walk, as on the floor, and nothing is said yet about a dash costing fuel, about flying over the wall of the arena, or about what a jetpack does in the lab.
 
 ## How a balloon bursts
 

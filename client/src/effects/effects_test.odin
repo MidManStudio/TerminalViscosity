@@ -267,6 +267,28 @@ steam_is_thin_and_has_no_sparks :: proc(t: ^testing.T) {
 }
 
 @(test)
+exhaust_throws_a_short_flame_down_and_now_and_then_a_spark :: proc(t: ^testing.T) {
+	e := fresh()
+	defer free(e)
+	for _ in 0 ..< 100 {
+		exhaust(e, {0, 1.5, 0})
+	}
+	testing.expect_value(t, count_of(e, .Fire), 100)
+	sparks := count_of(e, .Spark)
+	testing.expect(t, sparks > 10 && sparks < 55, "a spark for about one flame in three")
+	testing.expect_value(t, count_of(e, .Mist), 0)
+	for i in 0 ..< e.count {
+		p := e.particles[i]
+		testing.expect(t, p.vel.y < -1, "it is thrown down")
+		if p.kind == .Fire {
+			testing.expect(t, p.life < 0.31 && p.size - p.grow * p.life > 0, "short, and never shrunk to nothing")
+		}
+	}
+	testing.expect_value(t, e.ring_count, 0)
+	testing.expect_value(t, light_intensity(e), 0) // a jetpack throws no light
+}
+
+@(test)
 rumble_only_raises_the_shake :: proc(t: ^testing.T) {
 	e := fresh()
 	defer free(e)

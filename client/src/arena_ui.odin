@@ -66,14 +66,72 @@ slot_button :: proc(w, h: f32, i: int) -> [4]f32 {
 	return {g.x - f32(carry.LOADOUT_SLOTS - i) * (side + SLOT_GAP), g.y + g.w - side, side, side}
 }
 
-draw_arena_jump_button :: proc(w, h: f32, unavailable: bool) {
+// The dash button sits just left of the jump button, level with it, the same size. It is only drawn, and only takes
+// a finger, while `arena.dash_pad_shown`.
+arena_dash_button :: proc(w, h: f32) -> [4]f32 {
+	j := arena_jump_button(w, h)
+	return {j.x - j.z - 16, j.y, j.z, j.w}
+}
+
+// What the jump button says: jump on the floor, and in the air what a second tap does. It is bright when a tap would
+// do it and dim when not, which is known before it is touched.
+draw_arena_jump_button :: proc(w, h: f32, face: arena.Jump_Face, usable: bool) {
 	fill := rl.Color{10, 18, 28, 190}
 	edge := rl.Color{230, 236, 242, 220}
 	ink := rl.RAYWHITE
-	if unavailable {
+	if !usable {
 		fill, edge, ink = {10, 18, 28, 120}, {200, 210, 222, 100}, {200, 210, 222, 150}
 	}
-	draw_button(arena_jump_button(w, h), "jump", fill, edge, ink)
+	label: cstring = face == .Jump ? "jump" : "2x jet"
+	draw_button(arena_jump_button(w, h), label, fill, edge, ink)
+}
+
+// The words on the dash button: the way it dashes.
+dash_label :: proc(dir: arena.Dash) -> cstring {
+	switch dir {
+	case .None:
+		return "dash"
+	case .Forward:
+		return "dash ^"
+	case .Back:
+		return "dash v"
+	case .Left:
+		return "< dash"
+	case .Right:
+		return "dash >"
+	}
+	return "dash"
+}
+
+// The dash button, bright when a dash can start and dim while it waits or the player is down.
+draw_arena_dash_button :: proc(w, h: f32, dir: arena.Dash, ready: bool) {
+	fill := rl.Color{40, 24, 8, 210}
+	edge := rl.Color{255, 190, 90, 240}
+	ink := rl.RAYWHITE
+	if !ready {
+		fill, edge, ink = {10, 18, 28, 120}, {200, 210, 222, 100}, {200, 210, 222, 150}
+	}
+	draw_button(arena_dash_button(w, h), dash_label(dir), fill, edge, ink)
+}
+
+// The box of the jetpack fuel bar: a thin bar just under the health bar.
+fuel_bar :: proc(w, h: f32) -> [4]f32 {
+	b := health_bar(w, h)
+	return {b.x, b.y + b.w + 4, b.z, 10}
+}
+
+// The fuel left in the jetpack as a thin bar, orange when it runs low.
+draw_fuel_bar :: proc(w, h: f32, fuel: f32) {
+	b := fuel_bar(w, h)
+	bar := rl.Rectangle{b.x, b.y, b.z, b.w}
+	frac := clamp(fuel, 0, 1)
+	color := rl.Color{90, 190, 245, 255}
+	if frac <= 0.25 {
+		color = {245, 150, 50, 255}
+	}
+	rl.DrawRectangleRec(bar, {10, 18, 28, 190})
+	rl.DrawRectangleRec({bar.x, bar.y, bar.width * frac, bar.height}, color)
+	rl.DrawRectangleLinesEx(bar, 2, {230, 236, 242, 220})
 }
 
 // What the throw pad says, and whether it would start a throw now. A pad that is bright can be
@@ -164,7 +222,8 @@ draw_status_line :: proc(w, h: f32, statuses: u8) {
 	}
 	text := cstring(raw_data(buf[:]))
 	size := i32(b.w * 0.9)
-	rl.DrawText(text, i32(b.x + b.z * 0.5) - rl.MeasureText(text, size) / 2, i32(b.y + b.w) + 6, size, {240, 150, 60, 255})
+	// Under the fuel bar, which is 14 pixels with its gap.
+	rl.DrawText(text, i32(b.x + b.z * 0.5) - rl.MeasureText(text, size) / 2, i32(b.y + b.w) + 20, size, {240, 150, 60, 255})
 }
 
 // A small red cross around the crosshair for a moment, to say that a balloon of the player's hurt someone.

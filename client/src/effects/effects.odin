@@ -264,6 +264,15 @@ steam :: proc(e: ^Effects, at: Vec3, color: [3]f32) {
 	spawn(e, {kind = .Mist, pos = at + Vec3{range(e, -0.02, 0.02), 0, range(e, -0.02, 0.02)}, vel = {range(e, -0.05, 0.05), range(e, 0.25, 0.5), range(e, -0.05, 0.05)}, color = mix_color(color, {1, 1, 1}, 0.7), life = range(e, 0.8, 1.3), size = 0.03, grow = 0.1, gravity = -0.2, drag = 0.9, floor = at.y - 5})
 }
 
+// Fire coming out of a jetpack at `at`, thrown down and a little to the sides. Called once a frame while it burns it is
+// a short flame, and a spark flies off now and then.
+exhaust :: proc(e: ^Effects, at: Vec3) {
+	spawn(e, {kind = .Fire, pos = at + Vec3{range(e, -0.04, 0.04), 0, range(e, -0.04, 0.04)}, vel = {range(e, -0.25, 0.25), range(e, -3.0, -2.0), range(e, -0.25, 0.25)}, color = {1, 0.6, 0.2}, life = range(e, 0.15, 0.3), size = 0.06, grow = -0.12, gravity = 0, drag = 0.5, floor = at.y - 5})
+	if rand01(e) < 0.3 {
+		spawn(e, {kind = .Spark, pos = at, vel = {range(e, -0.8, 0.8), range(e, -2.5, -1.5), range(e, -0.8, 0.8)}, color = {1, 0.85, 0.4}, life = range(e, 0.3, 0.6), size = 0.012, gravity = 9.8, drag = 0.3, floor = at.y - 5})
+	}
+}
+
 // A small steady shake of the view, for a machine that is running. It only ever
 // raises the shake, so a blast is not made weaker by it.
 rumble :: proc(e: ^Effects, amount: f32) {

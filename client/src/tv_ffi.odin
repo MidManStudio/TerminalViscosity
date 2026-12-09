@@ -8,10 +8,20 @@ package main
 // Bindings for crates/tv_ffi/include/tv.h. Keep the two in step, and bump
 // TV_ABI_VERSION on both sides together.
 
-TV_ABI_VERSION :: 6
+TV_ABI_VERSION :: 7
 
-// The bit of the buttons byte of an input for the jump button, tv_proto::BUTTON_JUMP.
+// The bits of the buttons byte of an input, tv_proto::BUTTON_JUMP and the others. A dash is one event: its bit is
+// held for a single tick.
 TV_BUTTON_JUMP :: u8(1)
+TV_BUTTON_JET :: u8(2)
+TV_BUTTON_DASH_FORWARD :: u8(4)
+TV_BUTTON_DASH_BACK :: u8(8)
+TV_BUTTON_DASH_LEFT :: u8(16)
+TV_BUTTON_DASH_RIGHT :: u8(32)
+
+// The bits of the moves byte of a player, tv_proto::MOVE_JETTING and MOVE_DASHING.
+TV_MOVE_JETTING :: u8(1)
+TV_MOVE_DASHING :: u8(2)
 
 TV_OK :: 0
 TV_ERR_NULL :: -1
@@ -76,7 +86,10 @@ TvPlayerView :: struct {
 	id:       u8,
 	hp:       u8,
 	statuses: u8, // one bit for each status on the player, burning first
-	reserved: u8,
+	moves:    u8, // what the jetpack and legs do: TV_MOVE_JETTING and TV_MOVE_DASHING
+	fuel_q:   u8, // the jetpack's fuel, 0 empty to 255 full
+	dash_q:   u8, // the wait for the next dash, 255 just dashed down to 0 ready
+	reserved: u16,
 	pos_mm:   [3]i32,
 	yaw_mrad: i32,
 }
@@ -94,7 +107,7 @@ TvDetonateView :: struct {
 
 #assert(size_of(TvChamber) == 4)
 #assert(size_of(TvBalloonView) == 28)
-#assert(size_of(TvPlayerView) == 20)
+#assert(size_of(TvPlayerView) == 24)
 #assert(size_of(TvDetonateView) == 24)
 
 @(default_calling_convention = "c")

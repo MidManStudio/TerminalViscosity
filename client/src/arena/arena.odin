@@ -42,6 +42,9 @@ Player_View :: struct {
 	yaw: f32,
 	hp:  u8, // hit points left, 0 when knocked out
 	statuses: u8, // the statuses on the player, one bit each, burning first
+	moves: u8, // what the jetpack and the legs are doing, one bit each: MOVE_JETTING and MOVE_DASHING
+	fuel: f32, // the jetpack's fuel from 0 (empty) to 1 (full)
+	dash_wait: f32, // how much of the wait before the next dash is left, from 0 (ready) to 1 (just dashed)
 }
 
 // Whether a player is knocked out: out of hit points, down until the match brings them back.
@@ -84,12 +87,16 @@ Match_View :: struct {
 
 // What the player is doing with the walking controls. Stick values run from -1 to 1, and
 // `jump` is whether the jump button is held, which the match turns into a jump if the player
-// is on the floor.
+// is on the floor. `jet` is whether the jetpack is held, which is a second tap of the jump button that has not been
+// let go of, see `jump_tap_update`. `dash` is a dash that is asked for this frame: one event, which the host sends
+// for a single tick.
 Input :: struct {
 	forward: f32,
 	strafe:  f32,
 	yaw:     f32,
 	jump:    bool,
+	jet:     bool,
+	dash:    Dash,
 }
 
 // A balloon to throw: where it came from in the loadout, what it holds, and how it is

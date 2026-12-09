@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define TV_ABI_VERSION 6u
+#define TV_ABI_VERSION 7u
 
 #define TV_OK 0
 #define TV_ERR_NULL -1
@@ -23,8 +23,15 @@ extern "C" {
 
 #define TV_CHAMBER_SIZE 4u
 #define TV_BALLOON_VIEW_SIZE 28u
-#define TV_PLAYER_VIEW_SIZE 20u
+#define TV_PLAYER_VIEW_SIZE 24u
 #define TV_BUTTON_JUMP 1u
+#define TV_BUTTON_JET 2u
+#define TV_BUTTON_DASH_FORWARD 4u
+#define TV_BUTTON_DASH_BACK 8u
+#define TV_BUTTON_DASH_LEFT 16u
+#define TV_BUTTON_DASH_RIGHT 32u
+#define TV_MOVE_JETTING 1u
+#define TV_MOVE_DASHING 2u
 #define TV_DETONATE_VIEW_SIZE 24u
 
 typedef struct TvWorld TvWorld;
@@ -57,12 +64,17 @@ typedef struct TvBalloonView {
 } TvBalloonView;
 
 /* yaw_mrad is the heading in thousandths of a radian from 0 up to a full turn; 0 faces -z.
-   hp is the hit points left, from tv_max_health() down to 0, which is knocked out. */
+   hp is the hit points left, from tv_max_health() down to 0, which is knocked out.
+   moves holds TV_MOVE_JETTING and TV_MOVE_DASHING. fuel_q is the jetpack fuel from 0 to 255, and dash_q is the
+   wait for the next dash from 255 (just dashed) down to 0 (ready). */
 typedef struct TvPlayerView {
     uint8_t id;
     uint8_t hp;
     uint8_t statuses;
-    uint8_t reserved;
+    uint8_t moves;
+    uint8_t fuel_q;
+    uint8_t dash_q;
+    uint16_t reserved;
     int32_t pos_mm[3];
     int32_t yaw_mrad;
 } TvPlayerView;

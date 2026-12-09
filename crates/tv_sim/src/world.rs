@@ -14,7 +14,9 @@ use tv_proto::wire::{
     Snapshot, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY,
 };
 use tv_proto::{
-    BalloonId, Recipe, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH, MAX_PLAYERS,
+    BalloonId, Recipe, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD, BUTTON_DASH_LEFT, BUTTON_DASH_RIGHT,
+    BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH, MAX_PLAYERS, MOVE_DASHING,
+    MOVE_JETTING,
 };
 
 /// Simulation ticks per second.
@@ -55,6 +57,23 @@ pub const STATUS_DRAIN_HP_PER_S: f32 = 10.0;
 const GAS_STATE: u8 = 2;
 /// How much of the walking speed a drowsy status at full power takes away: half. A first guess.
 pub const DROWSY_SLOW: f32 = 0.5;
+/// Seconds of flight a full tank gives. A first guess.
+pub const JET_FUEL_SECONDS: f32 = 3.0;
+/// Seconds on the floor it takes to fill an empty tank. The tank fills only while the player stands on the floor.
+/// A first guess.
+pub const JET_RECHARGE_SECONDS: f32 = 2.5;
+/// How hard the jetpack pushes up, in metres a second each second, on top of what gravity takes away. A first guess.
+pub const JET_ACCEL_MS2: f32 = 18.0;
+/// The fastest the jetpack climbs, in metres a second. A first guess.
+pub const JET_CLIMB_MS: f32 = 4.0;
+/// The height of the feet above which the jetpack does not push, in metres. A first guess.
+pub const JET_CEILING_M: f32 = 8.0;
+/// How fast a dash goes, in metres a second. A first guess.
+pub const DASH_SPEED_MS: f32 = 12.0;
+/// How many ticks a dash lasts: a fifth of a second, which at the speed above is 2.4 m. A first guess.
+pub const DASH_TICKS: u8 = 12;
+/// Ticks from the start of a dash to the next one that can start: 1.2 seconds. A first guess.
+pub const DASH_COOLDOWN_TICKS: u8 = 72;
 /// Ticks a knocked-out player stays down before coming back at their spawn point with
 /// full hit points: three seconds. A first guess.
 pub const RESPAWN_TICKS: u16 = 180;
@@ -115,6 +134,18 @@ struct Player {
     /// Hit points taken off by statuses that are not a whole one yet. It is not cleared when the player is knocked out:
     /// a part of a hit point that is left over is of no account.
     drain: f32,
+    /// Fuel in the jetpack, from 0 (empty) to 1 (full). The last tick of a burn can leave it a hair under 0, which is
+    /// empty as well.
+    fuel: f32,
+    /// Ticks left before a dash can start, 0 when one can.
+    dash_cd: u8,
+    /// Ticks of the dash that are left, 0 when not dashing.
+    dash_left: u8,
+    /// How fast the dash moves the player along the floor, in metres a second. It is fixed when the dash starts, so
+    /// turning during a dash does not bend it.
+    dash_vel: [f32; 2],
+    /// What the jetpack and the legs did this tick, see [`MOVE_JETTING`].
+    moves: u8,
 }
 
 /// A status on a player: how strong, from 0 to 255, and the ticks that it has left. No ticks left is no status.
@@ -129,6 +160,76 @@ impl Player {
     /// run out has no strength left.
     fn status_power(&self, kind: u8) -> f32 {
         self.status[(kind - STATUS_BURNING) as usize].power_q as f32 / 255.0
+    }
+
+    /// Jumps from the floor, flies on the jetpack and falls, for one tick. The jetpack pushes only while the
+    /// button is held, there is fuel and the feet are under the ceiling; it burns fuel while it pushes, and the
+    /// tank fills again on the floor.
+    fn fly(&mut self) {
+        let jetting = self.buttons & BUTTON_JET != 0 && self.fuel > 0.0 && self.y < JET_CEILING_M;
+        if jetting {
+            self.moves |= MOVE_JETTING;
+            self.fuel -= DT / JET_FUEL_SECONDS;
+        } else if self.y <= 0.0 {
+            self.fuel = (self.fuel + DT / JET_RECHARGE_SECONDS).min(1.0);
+        }
+        if self.buttons & BUTTON_JUMP != 0 && self.y <= 0.0 {
+            self.vy = JUMP_SPEED_MS;
+        }
+        if self.vy != 0.0 || self.y > 0.0 || jetting {
+            self.vy -= GRAVITY * DT;
+            if jetting {
+                self.vy = (self.vy + JET_ACCEL_MS2 * DT).min(JET_CLIMB_MS);
+            }
+            self.y += self.vy * DT;
+            if self.y <= 0.0 {
+                self.y = 0.0;
+                self.vy = 0.0;
+            }
+        }
+    }
+
+    /// Counts the wait for the dash down, and starts a dash if a dash button is held and the wait is over. The dash
+    /// goes the way the buttons say, as seen from where the player faces, and not faster along a diagonal.
+    fn start_dash(&mut self) {
+        self.dash_cd = self.dash_cd.saturating_sub(1);
+        if self.dash_cd > 0 {
+            return;
+        }
+        let held = |bit: u8| f32::from(self.buttons & bit != 0);
+        let ahead_by = held(BUTTON_DASH_FORWARD) - held(BUTTON_DASH_BACK);
+        let right_by = held(BUTTON_DASH_RIGHT) - held(BUTTON_DASH_LEFT);
+        let len = (ahead_by * ahead_by + right_by * right_by).sqrt();
+        if len == 0.0 {
+            return;
+        }
+        let (sin, cos) = q_to_yaw(self.yaw_q).sin_cos();
+        let (ahead, right) = ([sin, -cos], [cos, sin]);
+        let speed = DASH_SPEED_MS * (1.0 - DROWSY_SLOW * self.status_power(STATUS_DROWSY)) / len;
+        self.dash_vel = [
+            (right[0] * right_by + ahead[0] * ahead_by) * speed,
+            (right[1] * right_by + ahead[1] * ahead_by) * speed,
+        ];
+        self.dash_left = DASH_TICKS;
+        self.dash_cd = DASH_COOLDOWN_TICKS;
+    }
+
+    /// How fast the stick walks the player along the floor, in metres a second, and slower when drowsy.
+    fn walk_velocity(&self) -> [f32; 2] {
+        if self.forward == 0 && self.strafe == 0 {
+            return [0.0; 2];
+        }
+        let (sin, cos) = q_to_yaw(self.yaw_q).sin_cos();
+        // Yaw 0 looks toward -z and a quarter turn looks toward +x.
+        let ahead = [sin, -cos];
+        let right = [cos, sin];
+        let f = self.forward as f32 / 127.0;
+        let s = self.strafe as f32 / 127.0;
+        let wish = [right[0] * s + ahead[0] * f, right[1] * s + ahead[1] * f];
+        let len = (wish[0] * wish[0] + wish[1] * wish[1]).sqrt();
+        let scale = if len > 1.0 { 1.0 / len } else { 1.0 };
+        let speed = WALK_SPEED_MS * (1.0 - DROWSY_SLOW * self.status_power(STATUS_DROWSY));
+        [wish[0] * scale * speed, wish[1] * scale * speed]
     }
 
     /// The statuses on the player, one bit each.
@@ -333,14 +434,19 @@ impl<C: ChemBackend> World<C> {
                 down: 0,
                 status: [StatusState::default(); 4],
                 drain: 0.0,
+                fuel: 1.0,
+                dash_cd: 0,
+                dash_left: 0,
+                dash_vel: [0.0; 2],
+                moves: 0,
             });
         }
         true
     }
 
     /// Moves every player by the stick and buttons they last sent: a jump if the button is held
-    /// on the floor, which cannot be repeated in the air, and a walk, which goes on in the air
-    /// as on the floor. Keeps them inside the arena. A knocked-out player does not move on
+    /// on the floor, which cannot be repeated in the air, the jetpack, a dash, and a walk, which goes on in the air
+    /// as on the floor but gives way to a dash while it lasts. Keeps them inside the arena. A knocked-out player does not move on
     /// their own, and when their time is up they come back at their spawn point.
     fn walk(&mut self) {
         for (id, slot) in self.players.iter_mut().enumerate() {
@@ -361,32 +467,21 @@ impl<C: ChemBackend> World<C> {
                 }
             }
             p.tick_status();
-            if p.buttons & BUTTON_JUMP != 0 && p.y <= 0.0 {
-                p.vy = JUMP_SPEED_MS;
-            }
-            if p.vy != 0.0 || p.y > 0.0 {
-                p.vy -= GRAVITY * DT;
-                p.y += p.vy * DT;
-                if p.y <= 0.0 {
-                    p.y = 0.0;
-                    p.vy = 0.0;
-                }
-            }
-            if p.forward == 0 && p.strafe == 0 {
+            p.moves = 0;
+            p.fly();
+            p.start_dash();
+            let vel = if p.dash_left > 0 {
+                p.moves |= MOVE_DASHING;
+                p.dash_left -= 1;
+                p.dash_vel
+            } else {
+                p.walk_velocity()
+            };
+            if vel == [0.0; 2] {
                 continue;
             }
-            let (sin, cos) = q_to_yaw(p.yaw_q).sin_cos();
-            // Yaw 0 looks toward -z and a quarter turn looks toward +x.
-            let ahead = [sin, -cos];
-            let right = [cos, sin];
-            let f = p.forward as f32 / 127.0;
-            let s = p.strafe as f32 / 127.0;
-            let wish = [right[0] * s + ahead[0] * f, right[1] * s + ahead[1] * f];
-            let len = (wish[0] * wish[0] + wish[1] * wish[1]).sqrt();
-            let scale = if len > 1.0 { 1.0 / len } else { 1.0 };
-            let speed = WALK_SPEED_MS * (1.0 - DROWSY_SLOW * p.status_power(STATUS_DROWSY));
-            p.pos[0] += wish[0] * scale * speed * DT;
-            p.pos[1] += wish[1] * scale * speed * DT;
+            p.pos[0] += vel[0] * DT;
+            p.pos[1] += vel[1] * DT;
             let limit = ARENA_RADIUS_M - PLAYER_RADIUS_M;
             let dist = (p.pos[0] * p.pos[0] + p.pos[1] * p.pos[1]).sqrt();
             if dist > limit {
@@ -560,6 +655,10 @@ impl<C: ChemBackend> World<C> {
                         yaw_q: p.yaw_q,
                         hp: p.hp,
                         statuses: p.status_bits(),
+                        moves: p.moves,
+                        fuel_q: (p.fuel * 255.0).round() as u8,
+                        dash_q: ((p.dash_cd as u32 * 255 + DASH_COOLDOWN_TICKS as u32 - 1)
+                            / DASH_COOLDOWN_TICKS as u32) as u8,
                     })
                 })
                 .collect(),
@@ -601,8 +700,13 @@ impl<C: ChemBackend> World<C> {
                     h.u64(s.left as u64);
                 }
                 h.u64(p.drain.to_bits() as u64);
-                // The height is hashed and the speed is not: in a jump, with one jump speed and one
-                // gravity, the one follows from the other.
+                h.u64(p.fuel.to_bits() as u64);
+                h.u64(p.dash_cd as u64);
+                h.u64(p.dash_left as u64);
+                h.u64(p.dash_vel[0].to_bits() as u64);
+                h.u64(p.dash_vel[1].to_bits() as u64);
+                // The speed up is hashed with the height: with the jetpack the one no longer follows from the other.
+                h.u64(p.vy.to_bits() as u64);
                 h.u64(p.y.to_bits() as u64);
                 h.u64(p.pos[0].to_bits() as u64);
                 h.u64(p.pos[1].to_bits() as u64);

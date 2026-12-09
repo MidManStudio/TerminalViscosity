@@ -272,6 +272,38 @@ fn holding_jump_through_the_c_abi_lifts_the_decoded_player_and_it_lands() {
 }
 
 #[test]
+fn the_jetpack_and_a_dash_through_the_c_abi_show_in_the_decoded_player() {
+    let w = tv_world_new(1);
+    let step = |cmd: &[u8]| {
+        // SAFETY: `w` is live and `cmd` is a valid slice for its length.
+        unsafe {
+            assert_eq!(tv_world_submit(w, 0, cmd.as_ptr(), cmd.len() as u32), TV_OK);
+            tv_world_step(w);
+        }
+    };
+    let jet = encode_input(0, 0, 0, TV_BUTTON_JET);
+    for _ in 0..60 {
+        step(&jet);
+    }
+    let p = players_of(w)[0];
+    assert_eq!(p.moves, TV_MOVE_JETTING);
+    assert!(p.pos_mm[1] > 3000, "lifted to {} mm", p.pos_mm[1]);
+    assert!((p.fuel_q as i32 - 170).abs() <= 1, "fuel {}", p.fuel_q);
+    assert_eq!((p.dash_q, p.reserved), (0, 0));
+    // Player 0 starts at z = 14 m facing -z: a dash to the right is toward +x, and its bit is held for one tick.
+    step(&encode_input(0, 0, 0, TV_BUTTON_DASH_RIGHT));
+    let p = players_of(w)[0];
+    assert_eq!(p.dash_q, 255);
+    assert_eq!(p.moves & TV_MOVE_DASHING, TV_MOVE_DASHING);
+    for _ in 0..11 {
+        step(&encode_input(0, 0, 0, 0));
+    }
+    assert!((players_of(w)[0].pos_mm[0] - 2400).abs() <= 3);
+    // SAFETY: `w` was created above and is freed exactly once.
+    unsafe { tv_world_free(w) };
+}
+
+#[test]
 fn the_client_can_ask_how_big_the_arena_is() {
     assert_eq!(tv_arena_radius_mm(), 20_000);
 }
@@ -388,10 +420,18 @@ fn header_matches_rust_side() {
         header_define(header, "TV_PLAYER_VIEW_SIZE"),
         tv_sizeof_player_view()
     );
-    assert_eq!(
-        header_define(header, "TV_BUTTON_JUMP"),
-        TV_BUTTON_JUMP as u32
-    );
+    for (name, value) in [
+        ("TV_BUTTON_JUMP", TV_BUTTON_JUMP),
+        ("TV_BUTTON_JET", TV_BUTTON_JET),
+        ("TV_BUTTON_DASH_FORWARD", TV_BUTTON_DASH_FORWARD),
+        ("TV_BUTTON_DASH_BACK", TV_BUTTON_DASH_BACK),
+        ("TV_BUTTON_DASH_LEFT", TV_BUTTON_DASH_LEFT),
+        ("TV_BUTTON_DASH_RIGHT", TV_BUTTON_DASH_RIGHT),
+        ("TV_MOVE_JETTING", TV_MOVE_JETTING),
+        ("TV_MOVE_DASHING", TV_MOVE_DASHING),
+    ] {
+        assert_eq!(header_define(header, name), value as u32, "{name}");
+    }
     assert_eq!(header_define(header, "TV_OK") as i32, TV_OK);
     for (name, value) in [
         ("TV_ERR_NULL", TV_ERR_NULL),
@@ -798,10 +838,12 @@ fn the_structs_of_harm_have_the_sizes_the_header_says() {
     assert_eq!(std::mem::size_of::<TvStatusHit>(), 3);
     assert_eq!(std::mem::size_of::<TvHarm>(), 8);
     assert_eq!(tv_sizeof_harm(), 8);
-    assert_eq!(std::mem::size_of::<TvPlayerView>(), 20);
+    assert_eq!(std::mem::size_of::<TvPlayerView>(), 24);
     let header = include_str!("../include/tv.h");
     assert!(header.contains("TvStatusHit statuses[2];"));
     assert!(header.contains("uint32_t tv_sizeof_harm(void);"));
-    assert!(header.contains("uint8_t statuses;\n    uint8_t reserved;\n    int32_t pos_mm[3];"));
-    assert!(header.contains("#define TV_ABI_VERSION 6u"));
+    assert!(header.contains(
+        "uint8_t statuses;\n    uint8_t moves;\n    uint8_t fuel_q;\n    uint8_t dash_q;\n    uint16_t reserved;\n    int32_t pos_mm[3];"
+    ));
+    assert!(header.contains("#define TV_ABI_VERSION 7u"));
 }

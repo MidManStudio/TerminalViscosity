@@ -20,7 +20,7 @@ use tv_proto::{
 use tv_sim::{NullChem, World};
 
 /// Bumped whenever any signature or struct layout in `tv.h` changes.
-pub const TV_ABI_VERSION: u32 = 6;
+pub const TV_ABI_VERSION: u32 = 7;
 /// Success.
 pub const TV_OK: i32 = 0;
 /// A required pointer was null.
@@ -107,8 +107,14 @@ pub struct TvPlayerView {
     pub hp: u8,
     /// The statuses on the player, one bit each: burning 1, corroding 2, choking 4, drowsy 8.
     pub statuses: u8,
+    /// What the jetpack and the legs are doing, one bit each: jetting 1, dashing 2.
+    pub moves: u8,
+    /// Fuel left in the jetpack, from 0 (empty) to 255 (full).
+    pub fuel_q: u8,
+    /// How much of the wait before the next dash is left, from 0 (ready) to 255 (just dashed).
+    pub dash_q: u8,
     /// Padding, always zero.
-    pub reserved: u8,
+    pub reserved: u16,
     /// Position of the feet in millimetres.
     pub pos_mm: [i32; 3],
     /// Heading in thousandths of a radian, from 0 up to a full turn. Zero faces -z and a
@@ -334,6 +340,21 @@ pub unsafe extern "C" fn tv_encode_throw(
 
 /// The bit of `buttons` for the jump button, `tv_proto::BUTTON_JUMP`.
 pub const TV_BUTTON_JUMP: u8 = tv_proto::BUTTON_JUMP;
+/// The bit of `buttons` for the jetpack, `tv_proto::BUTTON_JET`.
+pub const TV_BUTTON_JET: u8 = tv_proto::BUTTON_JET;
+/// The bit of `buttons` to dash forward, `tv_proto::BUTTON_DASH_FORWARD`. A dash is one event: hold the bit for a
+/// single tick.
+pub const TV_BUTTON_DASH_FORWARD: u8 = tv_proto::BUTTON_DASH_FORWARD;
+/// The bit of `buttons` to dash backward, `tv_proto::BUTTON_DASH_BACK`.
+pub const TV_BUTTON_DASH_BACK: u8 = tv_proto::BUTTON_DASH_BACK;
+/// The bit of `buttons` to dash to the left, `tv_proto::BUTTON_DASH_LEFT`.
+pub const TV_BUTTON_DASH_LEFT: u8 = tv_proto::BUTTON_DASH_LEFT;
+/// The bit of `buttons` to dash to the right, `tv_proto::BUTTON_DASH_RIGHT`.
+pub const TV_BUTTON_DASH_RIGHT: u8 = tv_proto::BUTTON_DASH_RIGHT;
+/// The bit of `moves` for a burning jetpack, `tv_proto::MOVE_JETTING`.
+pub const TV_MOVE_JETTING: u8 = tv_proto::MOVE_JETTING;
+/// The bit of `moves` for a dash in progress, `tv_proto::MOVE_DASHING`.
+pub const TV_MOVE_DASHING: u8 = tv_proto::MOVE_DASHING;
 
 /// Encodes an input command into `out`: the stick (-127 to 127 each way), the heading in
 /// thousandths of a radian, of any size, which is wrapped to one turn, and the buttons held,
@@ -581,6 +602,9 @@ pub unsafe extern "C" fn tv_snapshot_decode_players(
                 id: p.id,
                 hp: p.hp,
                 statuses: p.statuses,
+                moves: p.moves,
+                fuel_q: p.fuel_q,
+                dash_q: p.dash_q,
                 reserved: 0,
                 pos_mm: p.pos_mm,
                 yaw_mrad: (q_to_yaw(p.yaw_q) * 1000.0).round() as i32,

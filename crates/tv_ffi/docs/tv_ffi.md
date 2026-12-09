@@ -25,15 +25,21 @@ Every function checks pointers for null, checks buffer sizes before copying, and
 - The world uses `NullChem` for now. A chemistry-backed constructor arrives with the chemistry adapter.
 - Struct sizes are exported (`tv_sizeof_*`) so the client can assert its own layouts at startup.
 
+**ABI 7.** `TvPlayerView` is 24 bytes: after `statuses` come `moves` (`TV_MOVE_JETTING` 1, `TV_MOVE_DASHING` 2), `fuel_q` (0 empty to 255 full), `dash_q` (255 just dashed down to 0 ready), and two bytes of padding that are always zero, then the position and the heading as before. `TV_BUTTON_JET` and the four `TV_BUTTON_DASH_*` bits are for the buttons byte of an input; a dash is one event and its bit is held for a single tick.
+
 ### `tv.h`
 **What it does:** C declarations, error codes, struct layouts, and size constants. It declares the two functions that count the states and the kinds, and the state and the kind in the burst view. It declares `TvStatusHit` and `TvHarm`, the statuses in the player view, and `tv_sizeof_harm`.
 
 **Decisions:** Written by hand. `cbindgen` would add a build dependency for a header this small. `ffi_tests.rs` guards against drift.
 
+The header has the new view, the sizes, `TV_ABI_VERSION` 7, and the button and move defines.
+
 ### `ffi_tests.rs`
 **What it does:** A full cycle through the C ABI, including the slot coming back in the balloon and the player in the snapshot. Walking through the ABI moves the decoded player along its heading, holding jump lifts it about 46 cm and it lands, headings wrap and negative ones come back positive, joining spawns the player facing the middle, and the arena radius is 20 m. Also hash equality between identical worlds, null and bad-input handling (a full player buffer, a short snapshot, a stick of -128), and a header check: constants and struct sizes match, and every exported function is declared in `tv.h`. The encoder refuses every pair of state and kind that does not go together and accepts the first and the last of each state, a balloon thrown as a gas of kind 13 comes back out of the burst view as that, and the counts are 3 and 15 and are declared in the header. The harm of a balloon reaches the player it hits as hit points and a status, seen in the decoded view; the encoder refuses a status that does not exist and a missing harm; and the sizes of the structs of harm are the ones the header says.
 
 Hit points through the ABI: `tv_max_health` is 100 and is declared in the header, a joined player starts with all of them, and a balloon walked into at 2.4 m takes exactly 20 off the decoded player and none off the thrower.
+
+A test runs the jetpack and a dash through the C ABI: a held jet button lifts the decoded player, shows the burning bit and takes a third of the tank in a second, and a dash bit for one tick shows the dashing bit and a full wait and moves the player 2.4 m. The header test checks every button and move define against the Rust side, the size of the view, and its field order.
 
 ## CI and Workflows
 
@@ -47,6 +53,11 @@ Hit points through the ABI: `tv_max_health` is 100 and is declared in the header
 - Nothing went wrong with the rename of the reserved byte. The new test hits a player through the ABI and reads the hit points back out of the decoded snapshot.
 - `tv_encode_throw` gained two arguments after the slot, which breaks every caller: the host and the selftest of the client, and the tests. The header and the Odin binding were changed in the same step, and the test that compares the header with the library found nothing to complain of.
 - `tv_encode_throw` has a pointer to the harm after the state and the kind, so a throw takes 12 arguments, which clippy would not have let through if the function did not already allow too many. Every caller changed again: the host and the selftest of the client, and the tests.
+- ABI 7, with the bytes of the player view as above, and the constants of the new button and move bits.
 
 ### `tv.h`
 - None recorded yet.
+- The comment on `TvPlayerView` says what the three new bytes mean.
+
+### `ffi_tests.rs`
+- The test of the sizes of harm and the player view now expects a view of 24 bytes and ABI 7, and the header test checks the new defines.
