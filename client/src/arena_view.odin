@@ -10,6 +10,7 @@ import bl "balloon"
 import "carry"
 import "core:math"
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 
 FLIGHT_SCALE :: f32(3) // thrown balloons are drawn this many times life size, or they are specks across a coliseum
 FLIGHT_SPIN :: f32(0.7) // turns a second that the drawing on a balloon in flight goes round
@@ -181,7 +182,12 @@ arena_view_update :: proc(av: ^Arena_View, slots: ^[carry.LOADOUT_SLOTS]arena.Sl
 
 // Draws one balloon of a body at `middle`, `FLIGHT_SCALE` times life size.
 flight_draw :: proc(b: ^Balloon_Body, centre_y: f32, middle, eye, tint: Vec3) {
-	s := b.scale * FLIGHT_SCALE
+	balloon_draw(b, centre_y, FLIGHT_SCALE, middle, eye, tint)
+}
+
+// Draws one balloon of a body with its middle at `middle`, `scale` times life size.
+balloon_draw :: proc(b: ^Balloon_Body, centre_y, scale: f32, middle, eye, tint: Vec3) {
+	s := b.scale * scale
 	origin := middle - Vec3{0, centre_y * s, 0}
 	local_eye := (eye - origin) / s
 	m := rl.Matrix(1)
@@ -190,9 +196,71 @@ flight_draw :: proc(b: ^Balloon_Body, centre_y: f32, middle, eye, tint: Vec3) {
 	view_draw_at(&b.view, local_eye, bl.normalize3(LIGHT_DIR), tint, m)
 }
 
-// Draws the balloon in the hand, if there is one and it is wanted, and every balloon in
-// flight. The player's own wear their drawings, as the slots they came from do.
-arena_view_draw :: proc(av: ^Arena_View, v: ^arena.Match_View, slots: ^[carry.LOADOUT_SLOTS]arena.Slot, selected: int, local: u8, eye: Vec3, show_hand: bool) {
+// A box without lighting whose sides lie along the three directions `ax`, `ay` and `az`, which are the ways of its
+// width, height and depth, with `c` for its middle. It is `draw_flat_box` turned to any way, drawn from the same six
+// faces, and it must be called between `rlgl.Begin(rlgl.TRIANGLES)` and `rlgl.End`.
+draw_oriented_box :: proc(c, ax, ay, az, size: Vec3, color: [4]u8) {
+	h := size * 0.5
+	x, y, z := ax * h.x, ay * h.y, az * h.z
+	p := [8]Vec3{c - x - y - z, c + x - y - z, c + x + y - z, c - x + y - z, c - x - y + z, c + x - y + z, c + x + y + z, c - x + y + z}
+	faces := [6][4]int{{0, 1, 2, 3}, {5, 4, 7, 6}, {4, 0, 3, 7}, {1, 5, 6, 2}, {3, 2, 6, 7}, {4, 5, 1, 0}}
+	rlgl.Color4ub(color.r, color.g, color.b, color.a)
+	for f in faces {
+		a, b, d, e := p[f[0]], p[f[1]], p[f[2]], p[f[3]]
+		rlgl.Vertex3f(a.x, a.y, a.z)
+		rlgl.Vertex3f(b.x, b.y, b.z)
+		rlgl.Vertex3f(d.x, d.y, d.z)
+		rlgl.Vertex3f(a.x, a.y, a.z)
+		rlgl.Vertex3f(d.x, d.y, d.z)
+		rlgl.Vertex3f(e.x, e.y, e.z)
+	}
+}
+
+BASKET_WICKER :: [4]u8{168, 120, 64, 255}
+BASKET_INSIDE :: [4]u8{112, 78, 42, 255}
+BASKET_RIM :: [4]u8{196, 146, 84, 255}
+BASKET_WALL_M :: f32(0.012) // how thick the sides and the floor of the basket are drawn
+
+// The basket in the left hand: a box of wicker colours with a handle, and in it the balloons of the loadout, each in the
+// place of its slot, except the one that is in the right hand, whose place is empty. The balloons of the basket are
+// the bodies that draw the same slots in flight, posed once, hanging, and here they are turned to face the player.
+arena_basket_draw :: proc(av: ^Arena_View, v: carry.View, slots: ^[carry.LOADOUT_SLOTS]arena.Slot, selected: int, eye: Vec3) {
+	rlgl.DrawRenderBatchActive()
+	rlgl.DisableBackfaceCulling()
+	rlgl.Begin(rlgl.TRIANGLES)
+	o := arena.basket_origin(v)
+	ax, ay, az := v.right, v.up, v.back
+	w, h, d := arena.BASKET_SIZE.x, arena.BASKET_SIZE.y, arena.BASKET_SIZE.z
+	t := BASKET_WALL_M
+	draw_oriented_box(o - ay * (h * 0.5 - t * 0.5), ax, ay, az, {w, t, d}, BASKET_INSIDE)
+	for side in ([2]f32{-1, 1}) {
+		draw_oriented_box(o + az * (side * (d * 0.5 - t * 0.5)), ax, ay, az, {w, h, t}, BASKET_WICKER)
+		draw_oriented_box(o + ax * (side * (w * 0.5 - t * 0.5)), ax, ay, az, {t, h, d}, BASKET_WICKER)
+		draw_oriented_box(o + ay * (h * 0.5) + az * (side * (d * 0.5)), ax, ay, az, {w + 0.012, 0.014, 0.02}, BASKET_RIM)
+		draw_oriented_box(o + ay * (h * 0.5) + ax * (side * (w * 0.5)), ax, ay, az, {0.02, 0.014, d + 0.012}, BASKET_RIM)
+		draw_oriented_box(o + ay * (h * 0.5 + 0.055) + ax * (side * (w * 0.5 - 0.008)), ax, ay, az, {0.012, 0.11, 0.012}, BASKET_RIM)
+	}
+	draw_oriented_box(o + ay * (h * 0.5 + 0.11), ax, ay, az, {w, 0.012, 0.012}, BASKET_RIM)
+	rlgl.End()
+	rlgl.DrawRenderBatchActive()
+	rlgl.EnableBackfaceCulling()
+
+	turn := carry.facing_turn(v.back.x, v.back.z)
+	for i in 0 ..< carry.LOADOUT_SLOTS {
+		if !slots[i].used || i == selected {
+			continue
+		}
+		av.flight[i].view.art_turn = turn
+		balloon_draw(&av.flight[i], av.centre[i], arena.BASKET_BALLOON_SCALE, arena.basket_spot(v, i), eye, balloon_tint(&slots[i].mix))
+	}
+}
+
+// Draws the balloon in the hand, if there is one and it is wanted, the basket in the other hand and the balloons in it,
+// and every balloon in flight. The player's own wear their drawings, as the slots they came from do.
+arena_view_draw :: proc(av: ^Arena_View, v: ^arena.Match_View, slots: ^[carry.LOADOUT_SLOTS]arena.Slot, selected: int, local: u8, eye: Vec3, show_hand: bool, basis: carry.View, show_basket: bool) {
+	if show_basket {
+		arena_basket_draw(av, basis, slots, selected, eye)
+	}
 	if show_hand && av.hand_on && arena.slot_usable(slots, selected) {
 		s := slots[selected]
 		av.hand.view.art_turn = av.hand_turn

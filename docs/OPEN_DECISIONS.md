@@ -67,6 +67,14 @@ The owner said how they are controlled: the jetpack is a second tap of the jump 
 - **The controls.** A second tap counts if it begins within 0.35 s of the first beginning. The stick is at the rim at 0.9 of its travel. The dash button stays up 0.3 s after the stick comes back, so that the other thumb can reach it. It sits just left of the jump button, and says the way it dashes.
 - **Open.** Whether the dash should cost fuel or share the wait with the jetpack. Whether the jetpack should steer or hover. Whether the dash should be eight ways. Whether the dash should be longer on the ground than in the air. How the bots use them: they do not yet. Where the dash button lies for a thumb: not tried on a phone.
 
+### The basket (see `basket.odin` and `arena_view.odin` in `client/docs/client.md`)
+
+The design says the player carries a basket of balloons in the left hand. Nothing else was said, so the first one is the smallest that shows it.
+
+- **What it is.** A drawing and a place for the balloons of the loadout. It holds exactly what the loadout holds, three slots, and a balloon thrown is not used up, which was already so and has not changed. The balloon in the right hand leaves its place in the basket empty. With nothing in the loadout the basket is empty, and the practice balloon is in the right hand as before.
+- **Where.** 0.55 m ahead, 0.28 m to the left and 0.28 m below the eyes, 0.28 m by 0.10 m by 0.17 m, and the balloons at 0.7 of their size, 0.07 m apart. It does not sway with walking, the dash or the jetpack, and it is hidden while the player is knocked out.
+- **Open.** Whether a thrown balloon should leave the basket for good, and what a player does with an empty one, which is where the way back for a player with no ammo comes in. How many balloons it should hold. Whether a balloon is picked by touching it in the basket. Whether it should sway. Whether the left hand should do anything while the jetpack burns.
+
 ### Reactions by compound (the owner's idea)
 
 The owner will rework the chemicals and the recipes himself, and proposed that instead of one general reaction matrix each compound gets its own page of reactions, that more than two compounds can be combined to make something else, and that the player buys or unlocks certain mixtures. Questions that the owner will have to settle when he does:

@@ -1186,6 +1186,20 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 ### `moves_test.odin`
 **What it does:** A second tap that is held is the jetpack, and a first press held for as long as one likes is not. A press after the window is not a second tap, the window runs from the start of a press and not from its end, a third tap after a second is a second tap again, and a tracker never pressed says no. A push of the stick gives the dash its way at the rim and none inside it, and ties go forward or back. The dash button shows at the rim, is still there 0.25 s after the stick comes back and gone at 0.35 s, follows the stick from one edge to another, and a stick inside the rim never shows it. The jump button says jump or a second tap and is dim for a player who is down or out of fuel, and the dash is ready only with no wait left and the player up.
 
+### `basket.odin`
+**What it does:** Where the basket is that the player carries in the left hand, and where the balloons of the loadout sit in it, in package `arena`. `basket_origin` is the middle of the basket: 0.55 m in front of the eyes, 0.28 m to the left and 0.28 m below, along the directions the player faces, so it turns with the view. `basket_spot` is where the middle of the balloon of a slot sits: the slots side by side from left to right, 0.07 m apart, centred on the basket, 0.07 m over its middle so that the knot shows over the rim. A slot keeps its place whether or not the other slots hold a balloon. Nothing here draws.
+
+**Decisions:**
+- The owner's design says the player carries a basket of balloons in the left hand and throws with the right. The right hand already holds the chosen balloon, so the basket is the left hand's counterpart and sits opposite it, at the bottom of the view.
+- It is a place and not a thing that holds balloons: what is in the loadout, and what is chosen, are as before. A throw does not use a balloon up, and that was not changed. Whether the basket should run out is open.
+- The numbers are first guesses. A first try put the basket 0.22 m to the left, and a headless count of its pixels showed it covering the middle of the lower half of the view, so it was moved to 0.28 m.
+
+**Tests:** `basket_test.odin`.
+
+### `basket_test.odin`
+**What it does:** The basket is ahead, to the left of and below the eyes of a player who looks toward -z, and it turns with a quarter turn of the view. The balloons sit side by side from left to right at 0.07 m, centred, the first slot on the left whichever way the player faces. Each is inside the walls, clear of the sides by a balloon's half width, and over the floor. The numbers are pinned.
+
+
 
 ### `host_local.odin`
 **What it does:** The match host that runs the Rust world in this process through the C ABI. `local_host_new` makes a world and puts the player in it. The input is sent again every tick, with the jump button as it is held, because the simulation stops a player whose client goes quiet and a button held must not be lost with one packet. Each step runs as many ticks as the frame time holds, up to eight, reads the snapshot back through the Rust decoders, collects what burst, and gives out the players and balloons between the last two ticks. A throw is encoded by the Rust library with one chamber, the compound there is most of in the slot and the whole amount of it: the wire carries one compound until it carries a mixture, so a balloon of a mixture is thrown as its main part for now, and the slot, the hand and the save file keep the whole mixture. If it is started with bots, the next players, up to `MAX_BOTS`, are stand-ins that the host drives as clients would: each tick each one sends an input and now and then a throw of 300 ml of water straight ahead and a little up, both from `bot.odin`. The arena starts three. A bot goes for the nearest player who is standing, so the bots also throw at each other. A throw says what the balloon becomes, and the burst that comes back says it again, read from the view of the event. A bot's balloon is a plain splash of water. A throw carries its harm to the world, and the view of a player has their statuses. A bot's balloon is plain water, with the plain harm.
@@ -1208,6 +1222,8 @@ Each player's hit points are read from the snapshot into the view. The bot looks
 - The balloons in flight have no soft body of their own, so any number cost the same as one: a mesh drawn again with another matrix. A balloon is posed again only when its slot changes.
 - The balloon in the hand is hidden while the throw is cooling down, which is how the player sees that the balloon has left.
 - The balloon of another player is drawn plain, at 500 ml, because the snapshot does not say how full it is or what drawing it wears. Drawings are meant to travel once, when a player joins, and that is not built.
+
+**The basket.** `arena_basket_draw` draws the basket of `basket.odin`: a floor, four sides, a rim and a handle, flat boxes of wicker colours turned to the way the player faces by `draw_oriented_box`, which is `draw_flat_box` along any three directions. In it are the balloons of the loadout, each in the place of its slot, drawn from the bodies that draw the same slots in flight, posed once, hanging, at 0.7 of their size and turned to face the player. The slot that is in the right hand leaves its place empty, and a slot with no balloon shows none. The basket is not drawn while the player is knocked out.
 
 ### `arena_ui.odin`
 **What it does:** The overlay of the arena. The throw button sits where the grab button does in the lab, a row of three slot squares sits just left of it, and the arena button of the lab sits under the speed button. A slot square shows the colour of what is in it, its number, and its amount, is outlined brighter when chosen, and is dim and says empty when it has no balloon. The throw button says throw, release while charging, wait during the cooldown, or no balloon, is bright when it would throw and dim when it would not, and a bar along the bottom of it fills as the throw charges, inside the button because the jump button is just above it. A small cross marks the middle of the screen. `draw_status_line` writes the names of the statuses on the local player under the health bar, in orange.
@@ -1233,6 +1249,8 @@ Each player's hit points are read from the snapshot into the view. The bot looks
 A finger on the throw pad charges the throw and turns the view by how far the finger moves, the same way as a finger anywhere else on the right half, and a thumb on the pad and a finger on the jump button work at the same time. The scene watches each player's hit points from frame to frame: a loss for the local player flashes the screen red, scaled by how much was lost, a loss for anybody else shows the red cross, and a knock-out is said in a line of text. A player who is knocked out cannot throw, a charge in progress is let go of without throwing, and the screen says knocked out and back in a moment until the match brings them back. Who threw is not in the view, so with one other player in the match the cross means the local player's balloon hit.
 
 **Jetpack and dash.** `jump_tap_update` turns the jump button, or the space bar, into a jump and a jetpack. The dash button is the seventh button in the list given to the controls: it has a box only while `dash_pad_shown`, and is a point off the corner otherwise, so it takes no finger. A press asks for a dash only when `dash_ready`, so a dim button does nothing and nothing waits for later. On a desktop the shift key dashes the way the keys push. A player whose jetpack burns gets fire under the feet and a player in a dash gets a puff of dust, for every player in the view. The hint line at the top says how.
+
+The basket is drawn with the other balloons, in the 3D part, from the same view directions the balloon in the hand uses.
 
 ### `arena.fs`
 **What it does:** The fragment shader of the coliseum. There are two versions, `shaders/glsl330/` for desktop and `shaders/glsl100/` for OpenGL ES 2 and the browser, and both use the lab's vertex shader. It is the lab's shading, a ground and sky ambient term, a key light, full brightness for anything emissive, a sheen on glossy surfaces, and the light of a blast, in a sunlit setting: the ambient is warmer from below, the key light is stronger and from a lower angle, and the haze is the colour of the sky and starts at 45 m instead of 10.
@@ -1915,6 +1933,12 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `moves_test.odin`
 - Written with `moves.odin`. The first test pressed once, held for a second and let go for 0.1 s and expected the next press to be a second tap, which is wrong, since the window had run out in the hold. The test was changed to start a new tracker for the short first press.
 
+### `basket.odin`
+- New. A first count of the pixels of the basket in a headless run, at 1600 by 720, found it 62,917 pixels, about 5.5 percent of the screen, from 24 to 46 percent across and from 65 percent down to the bottom edge. It was 0.22 m to the left, which left 57 pixels between it and the middle of the screen. It is 0.28 m now. How it looks, and whether it is in the way of the thumb that walks, has not been seen on a phone.
+
+### `basket_test.odin`
+- Written with `basket.odin`. A check with deliberate changes, 12 of them, was all caught, and each of the two views, straight ahead and a quarter turn, was needed: the change of the direction along which the balloons spread is only caught in the turned view.
+
 ### `host_local.odin`
 - The slot of a balloon holds its mixture and the throw sends the main compound and the whole volume. See `loadout.odin`.
 - The three-bot match was run for thirty seconds in the selftest with one seed only. Whether it holds up over longer matches, other seeds and a player who moves has not been tried.
@@ -1932,6 +1956,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `arena_view.odin`
 - A pixel check of the drawing of the arena counted the colours that differ between a run and a control. The balloon in the hand differed from nothing by about 13000 pixels, the balloon in flight by about 4800 when near and a hundred when across the sand, and nothing differed before the balloon was thrown. With a saturated drawing on slot 0, the purple pixels were 7700 on the balloon in the hand and a further 2300 on the one in flight, and none without the drawing.
 - The look of the balloons, how large three times life size is on a phone, and the cost of five soft bodies in this scene have not been seen or timed on a phone.
+- `arena_view_draw` takes the view directions and whether to draw the basket, and `flight_draw` is `balloon_draw` at three times life size. The drawing of the basket has run headless, with a count of its pixels, and has not been seen on a screen.
 
 ### `arena_ui.odin`
 - The first slot square formatted its number and amount with `ctprintf`, which allocates from the temporary allocator, and the client avoids allocating each frame on Android. They are formatted into buffers on the stack.
@@ -1955,6 +1980,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The drawing of the three states is new. The headless run above made a cloud, kept it for the frames it was shown for and counted it, and was not looked at: how the blast and the cloud look, and what they cost on the A13, has not been seen.
 - The choking check is on the client as well as in the world, so that the button is dim before it is pressed, which is the rule for buttons here. Not seen on a phone, and a drain that takes a hit point every sixth of a second is a flash that has not been seen either.
 - The jump and the jetpack and the dash button are new and have not been seen on a phone: where the dash button lies, whether it is quick enough to reach with the right thumb while the left holds the stick at the rim, and the flames and dust have only run in the selftest and the checks. On a desktop the dash button shows whenever a key is down, because a key is always at the rim.
+- The call of `arena_view_draw` passes the basis of the camera and whether the player is up.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.

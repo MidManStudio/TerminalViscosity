@@ -402,7 +402,7 @@ arena_draw :: proc(game: ^Game, state: rawptr) {
 	lab_mesh_draw(&a.mesh, camera.position)
 	if a.host != nil {
 		view := arena.host_view(&a.table)
-		arena_view_draw(&a.view, view, &a.slots, a.thrower.selected, arena.LOCAL_PLAYER, camera.position, a.thrower.cooldown <= 0)
+		arena_view_draw(&a.view, view, &a.slots, a.thrower.selected, arena.LOCAL_PLAYER, camera.position, a.thrower.cooldown <= 0, view_basis(camera.position, a.look), !arena_down(a))
 		character_pool_draw(&a.pool, view, arena.LOCAL_PLAYER, a.mesh.material)
 	}
 	forward := linalg_normalize(camera.target - camera.position)
