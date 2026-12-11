@@ -1136,8 +1136,8 @@ A seventh check, `selftest_stock`, puts the close button and the 18 slots of the
 - The host is a table of procedures, so the first host, which runs the Rust world in this process, can be replaced by a network client without the scene changing, and the tests use a fake that only records what it is told.
 - The simulation ticks at 60 Hz and the frames do not line up with it, so the view is drawn between the last two ticks, which keeps it smooth at any frame rate and costs up to one tick, 17 ms, of delay. A player or balloon that was not in the earlier tick is placed where it is, and headings turn the short way round.
 - The power runs from 60 to 180, which is 6 to 18 m/s, over 1.2 s of holding, with 0.5 s before the next throw can start. These are first guesses to tune by feel. A tap is a gentle lob, and a throw level from 1.5 m up lands about 3 m away at the weakest and 10 m away at the strongest.
-- Slot 0, 1, and 2 are hook 0, 1, and 2. A slot with no balloon cannot be chosen, and the throw button says so. With no balloon on any hook, the first slot is a plain water balloon of 500 ml, marked as practice, so the arena can be tried before anything is made. That was not asked for, and is an assumption.
-- A throw does not use up the balloon. Nothing says how many a player has in a match, so it stays in the slot, and the hand shows it again when the cooldown is over.
+- Slot 0, 1, and 2 are hook 0, 1, and 2. A slot with no balloon cannot be chosen, and the throw button says so. With no balloon on any hook, every slot is a plain water balloon of 500 ml, marked as practice, so the arena can be tried before anything is made and the basket is not empty. That was not asked for, and is an assumption. It was one slot until the owner asked why the basket had no balloons in it: the one practice balloon was the chosen one, in the right hand.
+- A thrown balloon is used up, and a reload gives back the balloons the match started with, see `reload.odin`. The owner said so about the empty basket after the first basket was seen. Before that a throw used nothing up. The balloon in flight keeps the drawing and the mixture of its slot, which stay in the slot when it is used up.
 - The fill is rounded to whole millilitres and kept between 1 and what a balloon holds, because the wire carries whole millilitres and the simulation refuses a recipe of nothing.
 - A jump is the button held, sent with every input, and the match turns it into a jump only on the floor, so holding the button hops and a tap is one jump. The client does not know how high or how long a jump is. It reads the height of the player from the match and the eye goes up with the feet, so a jump looks the same whatever the numbers become.
 
@@ -1151,6 +1151,8 @@ A seventh check, `selftest_stock`, puts the close button and the 18 slots of the
 - Hit points are shown, never worked out: the client does not know how much a balloon hurts.
 
 **The jetpack and the dash.** A `Player_View` also has `moves`, `fuel` and `dash_wait`, from the snapshot, and an `Input` also has `jet` and `dash`. The dash is one event in the input and the host sends it for a single tick. What a thumb does to ask for them is in `moves.odin`.
+
+**Practice balloons.** With nothing on any hook each of the three slots holds a plain water balloon.
 
 ### `arena_test.odin`
 **What it does:** Looking follows the lab's headings, and the pitch stops short of straight up and down. The direction on the wire keeps its heading and is scaled to 1000. A throw charges over the set time and stops at full, and the power runs from the weakest to the strongest and never falls as the charge grows. Slots follow the hooks one for one, the fill is rounded and kept inside what a balloon holds, and an empty loadout offers one practice balloon while any other loadout gets none. The thrower starts on the first balloon it has, only a slot with a balloon can be chosen, and choosing another drops a throw in progress. Holding charges and letting go throws at the power reached, a full charge is the strongest however long it is held, a tap is a weak throw and not no throw, the cooldown has to be waited out and shows before the button is pressed, nothing is thrown from an empty slot or without a press, and a balloon that goes while it is being charged is not thrown. Players are found by id, the eye is above the feet and goes up with them, and a player is on the floor within 2 cm of it. A host is driven only through its table. Headings turn the short way round, drawing between ticks lies between them with the ends where they should be and the alpha kept inside 0 to 1, things that are new appear where they are, things that are gone do not, and balloons are matched by id and not by place in the list. The slots carry what each balloon becomes, from the whole mixture and not from the compound that is most of it, and the practice balloon is a plain splash. Each slot carries the harm of its mixture: the numbers of acid, of sulfur dioxide and of ether to the byte, and the part that a mixed balloon has.
@@ -1191,13 +1193,30 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 
 **Decisions:**
 - The owner's design says the player carries a basket of balloons in the left hand and throws with the right. The right hand already holds the chosen balloon, so the basket is the left hand's counterpart and sits opposite it, at the bottom of the view.
-- It is a place and not a thing that holds balloons: what is in the loadout, and what is chosen, are as before. A throw does not use a balloon up, and that was not changed. Whether the basket should run out is open.
+- It is a place and not a thing that holds balloons: what is in the loadout, and what is chosen, are as before. The balloons in it are used up when they are thrown, and a reload fills it again, see `reload.odin`.
 - The numbers are first guesses. A first try put the basket 0.22 m to the left, and a headless count of its pixels showed it covering the middle of the lower half of the view, so it was moved to 0.28 m.
 
 **Tests:** `basket_test.odin`.
 
 ### `basket_test.odin`
 **What it does:** The basket is ahead, to the left of and below the eyes of a player who looks toward -z, and it turns with a quarter turn of the view. The balloons sit side by side from left to right at 0.07 m, centred, the first slot on the left whichever way the player faces. Each is inside the walls, clear of the sides by a balloon's half width, and over the floor. The numbers are pinned.
+
+### `reload.odin`
+**What it does:** The used-up balloons and the reload, in package `arena`, as functions of the slots and the thrower. `throw_spent` uses the chosen balloon up after a throw and chooses the next slot that still holds one, going on from the one used and wrapping round; when there is none the choice stays. `basket_empty`, `basket_short` and `slots_held` say what the basket holds against what the match started with. `reload_start` starts a reload when the basket is short and none is going, and lets go of a throw that was being charged. `reload_step` runs it on, and when the 2 s are over fills the basket from the slots the match started with and chooses the first balloon. `can_throw` is false during a reload and with nothing chosen.
+
+**Decisions:**
+- The owner said an empty basket needs a reload. Nothing else was said, so a reload gives back what the match started with, after a wait, for nothing, because nothing is used up in the lab yet. A basket that is short but not empty can be reloaded too, which is an assumption.
+- The 2 s is a first guess. Nothing can be thrown during it.
+- The balloons in the match are used up in the client, which keeps the slots. The world does not know about them yet.
+
+**Tests:** `reload_test.odin`.
+
+### `reload_test.odin`
+**What it does:** A thrown balloon is used up and the next is chosen, going on and wrapping round, and the last leaves the basket empty and the choice where it was. A throw with nothing chosen uses nothing up. A reload starts only for a short basket and not twice, lets go of a charge, blocks throws while it goes, takes its 2 s, and then fills the basket and chooses the first balloon and leaves nothing going. A basket is short by what it came with and not by which slots.
+
+### `bot_move_test.odin`
+**What it does:** A bot dashes the way it sidesteps, with the dash across the path of the balloon, once for each sidestep, waits for its dash to be ready and then dashes, never dashes when it sees nothing or is knocked out or has no chance, and dashes in about half of its sidesteps as it is played (70 to 130 of 200). The way it dashes follows its push and heading, and a push as much to the side as ahead goes to the side. It flies every 5 to 10 s for 0.5 to 1.2 s, never starts with under 0.6 of a tank, and stops when the tank is empty. Every bot has its own first flight, and the dash and flight choices leave its other choices as they were: two bots of one seed, one with all of them and one with none, throw and walk and jump the same.
+
 
 
 
@@ -1225,6 +1244,8 @@ Each player's hit points are read from the snapshot into the view. The bot looks
 
 **The basket.** `arena_basket_draw` draws the basket of `basket.odin`: a floor, four sides, a rim and a handle, flat boxes of wicker colours turned to the way the player faces by `draw_oriented_box`, which is `draw_flat_box` along any three directions. In it are the balloons of the loadout, each in the place of its slot, drawn from the bodies that draw the same slots in flight, posed once, hanging, at 0.7 of their size and turned to face the player. The slot that is in the right hand leaves its place empty, and a slot with no balloon shows none. The basket is not drawn while the player is knocked out.
 
+The basket is built so that no two of its boxes lie in one plane where both can be seen: the floor is a hair smaller than the room between the sides, the sides at the front and back run the whole width and the other two only between them, and the rim and handle sit on top. The first basket had a floor as big as the sides, whose edges lay in the planes of the sides, and the owner saw it glitch when moving, which is what flat faces of two colours in one plane do when the view changes.
+
 ### `arena_ui.odin`
 **What it does:** The overlay of the arena. The throw button sits where the grab button does in the lab, a row of three slot squares sits just left of it, and the arena button of the lab sits under the speed button. A slot square shows the colour of what is in it, its number, and its amount, is outlined brighter when chosen, and is dim and says empty when it has no balloon. The throw button says throw, release while charging, wait during the cooldown, or no balloon, is bright when it would throw and dim when it would not, and a bar along the bottom of it fills as the throw charges, inside the button because the jump button is just above it. A small cross marks the middle of the screen. `draw_status_line` writes the names of the statuses on the local player under the health bar, in orange.
 
@@ -1236,6 +1257,8 @@ Each player's hit points are read from the snapshot into the view. The bot looks
 
 **Jetpack and dash.** The dash button sits just left of the jump button, the same size, and says which way it dashes. It is bright when a dash can start and dim while it waits or the player is down. The jump button says "jump" on the floor and "2x jet" in the air, and is dim when a tap would do nothing. A thin fuel bar sits under the health bar, blue and orange when under a quarter, and the status line moved down 14 pixels to make room.
 
+The reload button is drawn bright when the basket is short and no reload is going, dim when it is full or a reload is going, and says "loading" while it goes.
+
 ### `scene_arena.odin`
 **What it does:** The arena scene. On load it builds the coliseum, starts the local match, takes the three slots from the loadout, and faces the player toward the middle. Each frame it reads the pointers, chooses a slot from a slot square or the keys 1, 2, and 3, turns the look by the drag, and sends the stick and the heading to the match. The match has three bots. It runs the throw button and sends a throw where the player looks when the button is let go, steps the match, and shows each burst as a splash four times the size of a lab pop, or as a blast and a flash of the screen if the simulation ever says the burst was violent. The camera is at the eye of the player as the match places it, with the view knocked by a blast. The coliseum is drawn first, then the balloon in the hand and the balloons in flight, then the other players, then the effects. A desktop walks with WASD or the arrows, drags the mouse to look, jumps with space, holds E and lets go to throw, and chooses with 1, 2, and 3. A phone walks with the left thumb and looks with the right, and has a jump button above the throw button, as the lab has, that is dim in the air. A burst is drawn by what the balloon became. A splash is drops, as before. An explosion is a blast and a flash (`ARENA_BLAST_SHOWN_VOLATILITY` stands in for a volatility, because the world works none out). A gas is a cloud of mist that keeps coming from where the balloon burst for `ARENA_CLOUD_SECONDS`, grey for smoke and the color of the compound for the rest, at most `ARENA_MAX_CLOUDS` at once. The cloud is only how it looks: what a gas does to a player is put on them once, at the burst, by the world. A player who is choking cannot throw: the throw in progress is let go of, the button is dim and nothing is thrown. A status taking a hit point at a time is a small flash and not the hit marker's size. The line over the throw button says what the balloon in the selected slot will become.
 
@@ -1244,13 +1267,15 @@ Each player's hit points are read from the snapshot into the view. The bot looks
 - The clip planes are 0.08 to 70 as in the lab. The outer wall is 31 m from the middle, so from the far side of the sand it is about 51 m away, and fits.
 - E throws and space jumps, as E is the action key and space the jump key in the lab. The first arena had space for the throw, which was the wrong key to give away once there was a jump.
 - The balloons are the loadout, hook for hook. Nothing here changes the loadout, so nothing is saved on leaving.
-- A throw does not use the balloon up, and the practice balloon is a guess, see `arena.odin`.
+- A thrown balloon is used up, a reload gives the balloons back, and the practice balloons are a guess, see `arena.odin` and `reload.odin`.
 
 A finger on the throw pad charges the throw and turns the view by how far the finger moves, the same way as a finger anywhere else on the right half, and a thumb on the pad and a finger on the jump button work at the same time. The scene watches each player's hit points from frame to frame: a loss for the local player flashes the screen red, scaled by how much was lost, a loss for anybody else shows the red cross, and a knock-out is said in a line of text. A player who is knocked out cannot throw, a charge in progress is let go of without throwing, and the screen says knocked out and back in a moment until the match brings them back. Who threw is not in the view, so with one other player in the match the cross means the local player's balloon hit.
 
 **Jetpack and dash.** `jump_tap_update` turns the jump button, or the space bar, into a jump and a jetpack. The dash button is the seventh button in the list given to the controls: it has a box only while `dash_pad_shown`, and is a point off the corner otherwise, so it takes no finger. A press asks for a dash only when `dash_ready`, so a dim button does nothing and nothing waits for later. On a desktop the shift key dashes the way the keys push. A player whose jetpack burns gets fire under the feet and a player in a dash gets a puff of dust, for every player in the view. The hint line at the top says how.
 
 The basket is drawn with the other balloons, in the 3D part, from the same view directions the balloon in the hand uses.
+
+**Reload.** The reload button is the eighth button in the list given to the controls and sits above the jump button. A press, or the R key, starts a reload if the basket is short, and a thrown balloon is used up only when the world took the throw. A toast says when the basket is empty, when a reload begins and when the basket is full again.
 
 ### `arena.fs`
 **What it does:** The fragment shader of the coliseum. There are two versions, `shaders/glsl330/` for desktop and `shaders/glsl100/` for OpenGL ES 2 and the browser, and both use the lab's vertex shader. It is the lab's shading, a ground and sky ambient term, a key light, full brightness for anything emissive, a sheen on glossy surfaces, and the light of a blast, in a sunlit setting: the ambient is warmer from below, the key light is stronger and from a lower angle, and the haze is the colour of the sky and starts at 45 m instead of 10.
@@ -1319,6 +1344,8 @@ The basket is drawn with the other balloons, in the 3D part, from the same view 
 - Every number at the top of the file is a first guess. None has been tried against a person.
 
 **Tests:** `bot_test.odin`.
+
+**Dashes and flights.** When a sidestep begins, `bot_dash` decides once, with the chance `dash_chance` (0.5), whether this one is a dash, and then dashes the way of the sidestep as soon as its dash is ready, once; the way is worked out by `bot_dash_for` from the push and the heading, and goes to the side when the push is as much to the side as ahead. `bot_flight` holds the jetpack every 5 to 10 s for 0.5 to 1.2 s, only when the tank holds at least 0.6, and stops if it runs dry. Both read the dash wait and the fuel in the view. The dash and flight choices come from a stream of random numbers of their own, `move_rng`, so that a bot with the same seed makes its other choices as before. The owner asked for the bot movement to start, so these are the first bots that use what the player has, and nothing else about them changed.
 
 ### `bot_test.odin`
 **What it does:** The maths: the flat arc matches the textbook, an arc passes through the point it is asked for at several speeds and heights, launches are whole tenths of a metre a second inside the power range, and `bot_aim` sends a balloon into the body of a player standing at every range from 3.5 to 17.5 m and every heading, leads a walking player (and misses one if it does not lead). The behaviour, each part against a fixed view: it turns at its rate and no faster, and the short way round; it picks the nearest player standing and turns to the next when they are knocked out; with nobody to fight it goes to the middle and waits, and a bot that is knocked out does nothing; it keeps its range with the right push at too far, too close, a good range and half way, and keeps a longer one when wounded; it circles and changes its mind within bounds; it waits to notice a target; it lets go only when it faces its aim; it spaces its throws; it throws only within reach; what it throws is a unit vector with a power a player could throw with; its throws hit a standing player often but not always; a bot made to see every balloon at once sidesteps a balloon coming at it to the right side and in the right amount and ignores its own, one that has passed, one that is far, one that passes wide and one that is slow; it sees about 40 percent of the balloons that come at it, none at a chance of 0 and every one at 1; it takes a moment to move, the same time for one setting and a time between the least and the most that varies from balloon to balloon; it decides once whether it sees a balloon; it sees nothing new for a while after a sidestep, and sees the next one when the rest is over; it forgets balloons that are gone, keeps the rest of its list intact when one is dropped, follows no more than it can, and starts afresh, rest included, when it is knocked out; a thrower who aims as well as the bot does hits it about half the time at 5, 8, 11 and 14 m, more often when it never sees a balloon and less often when it sees every one at once, and not much when the balloons are its own; it gives the same dodges for the same seed; it comes in from the wall; it taps jump; it plays the same for the same seed; it starts afresh on a player who was knocked out and came back; and the stick it gives walks where it wants to go. Flights are worked out by a small model of the simulation's own rules, written in the test file.
@@ -1912,12 +1939,14 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - A `Throw`, a `Slot` and a `Burst` have what a balloon becomes. The test of the slots, which compared whole slots, was changed to name what each of the three balloons becomes, and a test was added that a balloon of mostly water with some ether is a splash and the ether alone blows.
 - `Player_View` has `statuses`, and `Throw` and `Slot` have `harm`.
 - `Player_View` has `moves`, `fuel` and `dash_wait` and `Input` has `jet` and `dash`. Nothing in the existing tests built either by position, so none changed.
+- With an empty loadout every slot is a practice balloon of water, so that the basket is not empty.
 
 ### `arena_test.odin`
 - None recorded yet.
 
 - None recorded yet.
 - The test of the slots names what each balloon becomes, and the new test checks that it comes from the whole mixture, from its temperature, and that the practice balloon is plain.
+- The practice test says three balloons and not one, and is named so.
 
 ### `coliseum.odin`
 - The first door and pillars stood 0.03 m inside the line of the arena wall, and the test that nothing stands on the sand failed. They now stand 0.08 m out, a limit the test knows about, and a door flush with the wall would have drawn the same face twice. The look of the building has not been seen, only measured.
@@ -1939,6 +1968,15 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `basket_test.odin`
 - Written with `basket.odin`. A check with deliberate changes, 12 of them, was all caught, and each of the two views, straight ahead and a quarter turn, was needed: the change of the direction along which the balloons spread is only caught in the turned view.
 
+### `reload.odin`
+- New. The scene was tried headless: three throws used the three balloons up, the basket was empty, a second press during a reload did nothing, and 2 s later the three were back and the first was chosen.
+
+### `reload_test.odin`
+- Written with `reload.odin`. 38 deliberate changes of this and of the bot movement were all caught. One change of the loop that finds the next slot, to run one step longer, cannot be caught and was left: it comes back to the slot that was just used up, which holds nothing.
+
+### `bot_move_test.odin`
+- Written with the bot movement. The first test of the share of sidesteps that are dashes found 0 of 200 because the helper that makes a bot gave every bot the same stream for its dashes, and it now gives each its own. A condition in the flight, that no flight is going when a new one starts, was redundant, since a flight is shorter than the wait, and was taken out.
+
 ### `host_local.odin`
 - The slot of a balloon holds its mixture and the throw sends the main compound and the whole volume. See `loadout.odin`.
 - The three-bot match was run for thirty seconds in the selftest with one seed only. Whether it holds up over longer matches, other seeds and a player who moves has not been tried.
@@ -1957,6 +1995,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - A pixel check of the drawing of the arena counted the colours that differ between a run and a control. The balloon in the hand differed from nothing by about 13000 pixels, the balloon in flight by about 4800 when near and a hundred when across the sand, and nothing differed before the balloon was thrown. With a saturated drawing on slot 0, the purple pixels were 7700 on the balloon in the hand and a further 2300 on the one in flight, and none without the drawing.
 - The look of the balloons, how large three times life size is on a phone, and the cost of five soft bodies in this scene have not been seen or timed on a phone.
 - `arena_view_draw` takes the view directions and whether to draw the basket, and `flight_draw` is `balloon_draw` at three times life size. The drawing of the basket has run headless, with a count of its pixels, and has not been seen on a screen.
+- The basket was rebuilt after the owner saw it glitch when moving. The cause was taken to be boxes whose faces lay in one plane, drawn in two colours, and it has not been seen on a phone to be the whole of it.
 
 ### `arena_ui.odin`
 - The first slot square formatted its number and amount with `ctprintf`, which allocates from the temporary allocator, and the client avoids allocating each frame on Android. They are formatted into buffers on the stack.
@@ -1966,6 +2005,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The fire stick, the ring and the bar of hit points were drawn once in a headless run and counted against controls: 2231 gold pixels of the charge ring against none without it, and 190 pixels more of the bar's green with the bar of another player on than off. How they look on a phone has not been seen.
 - `draw_status_line` is new and has not been seen on a phone: its place under the bar and its size, the same as the bar's text, are guesses.
 - The fuel bar and the dash button are new and have not been seen on a phone. The status line moved from 6 to 20 pixels under the health bar.
+- `arena_reload_button` and its drawing are new. The layout check includes it.
 
 ### `scene_arena.odin`
 - The buttons are now found by named numbers (`THROW_BUTTON` and the others) and not by bare numbers, because the list the scene gives the controls is in a fixed order and a mistaken number would press the wrong button.
@@ -1981,6 +2021,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The choking check is on the client as well as in the world, so that the button is dim before it is pressed, which is the rule for buttons here. Not seen on a phone, and a drain that takes a hit point every sixth of a second is a flash that has not been seen either.
 - The jump and the jetpack and the dash button are new and have not been seen on a phone: where the dash button lies, whether it is quick enough to reach with the right thumb while the left holds the stick at the rim, and the flames and dust have only run in the selftest and the checks. On a desktop the dash button shows whenever a key is down, because a key is always at the rim.
 - The call of `arena_view_draw` passes the basis of the camera and whether the player is up.
+- The basket holds what is left of the slots, and `a.full` keeps what the match started with for a reload.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.
@@ -2007,6 +2048,10 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The bot dodged every balloon: it saw each one that came its way and moved at full push in the same step. A thrower who aimed as well as the bot itself hit it 0 times in 468 at four ranges, where a bot that ignored the balloons was hit by 67 to 78 percent. It now sees some balloons and not others, reacts after 0.25 to 0.45 s and rests for 1.2 s after a sidestep. The control run that showed the measurement was sound is what gave the 67 to 78 percent.
 - Deliberate changes to the new dodging, one at a time in a copy of the tree: 39, all caught in the end. One got through at first, the knock-out clearing the rest timer, because the timer was already zero when the test knocked the bot out, so the test now sets it first.
 - The first tests of the new dodging had mistakes of their own and none of the bot: a name that Odin keeps for itself, and a check that the rest timer was zero at a moment when the bot had just sidestepped again and so had reset it. The code was right both times.
+- The dash and flight use a second stream of random numbers, because the first stream would have changed what the bot does next in its other choices. A condition in the flight was redundant and was taken out. The numbers are first guesses and the bots have not been watched on a phone.
+
+### `bot_test.odin`
+- The helper that makes a dodging bot sets the stream for the dash and flights too.
 
 ### `host_local.odin`
 - The bot's wiring was checked by deliberate changes to the host, one at a time, with the selftest, which plays eleven seconds with it.

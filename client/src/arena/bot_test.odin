@@ -659,6 +659,7 @@ sidestepping :: proc(b: ^Bot, v: ^Match_View) -> bool {
 dodger :: proc(seed: u32) -> (b: Bot, v: Match_View) {
 	b, v = duel(8.5)
 	b.rng = seed * 2654435761 | 1
+	b.move_rng = seed * 2246822519 | 1
 	v.balloons[0] = balloon_coming(1)
 	v.balloon_count = 1
 	return

@@ -28,6 +28,12 @@ BOT_DODGE_CHANCE :: f32(0.4) // the chance that it sees a balloon coming at it a
 BOT_REACT_MIN :: f32(0.25) // seconds between seeing a balloon and starting to move out of its way
 BOT_REACT_MAX :: f32(0.45)
 BOT_DODGE_REST :: f32(1.2) // seconds after it last sidestepped in which it sees no new balloon coming
+BOT_DASH_CHANCE :: f32(0.5) // the chance that it dashes when it starts a sidestep, decided once for each sidestep
+BOT_FLY_MIN :: f32(5) // seconds between one flight on the jetpack and the next
+BOT_FLY_MAX :: f32(10)
+BOT_FLY_HELD_MIN :: f32(0.5) // seconds the jetpack is held in a flight
+BOT_FLY_HELD_MAX :: f32(1.2)
+BOT_FLY_FUEL :: f32(0.6) // it starts a flight only with at least this much fuel
 BOT_AWARE :: 8 // balloons it keeps track of at once
 BOT_WALL :: f32(16.5) // metres from the middle beyond which it steers back inward
 BOT_HOME :: f32(3) // with nobody to fight it goes back to within this of the middle
@@ -88,6 +94,12 @@ Bot :: struct {
 	jump_in:     f32,
 	jump_hold:   f32,
 	thrown:      int, // throws made so far
+	move_rng:    u32, // random numbers for its dashes and flights, a stream of their own so that they leave its other choices as they were
+	dash_chance: f32, // the chance that it dashes when it starts a sidestep, BOT_DASH_CHANCE as it is played
+	dodging:     bool, // whether it was sidestepping a balloon a step ago
+	dash_next:   bool, // whether it is to dash in this sidestep, when its dash is ready
+	fly_in:      f32, // seconds before it may fly again
+	fly_left:    f32, // seconds it holds the jetpack for, in the flight that is going
 }
 
 // What the bot does in one step: the controls, and whether it throws, with the aim and power.
@@ -109,6 +121,9 @@ bot_new :: proc(seed: u32) -> (b: Bot) {
 	b.strafe_dir = 1
 	b.throw_in = bot_between(&b, 1, 2)
 	b.jump_in = bot_between(&b, BOT_JUMP_MIN, BOT_JUMP_MAX)
+	b.move_rng = (seed * 2246822519) | 1
+	b.dash_chance = BOT_DASH_CHANCE
+	b.fly_in = bot_roll_between(&b, BOT_FLY_MIN, BOT_FLY_MAX)
 	return
 }
 
@@ -124,6 +139,20 @@ bot_rand :: proc(b: ^Bot) -> f32 {
 
 bot_between :: proc(b: ^Bot, lo, hi: f32) -> f32 {
 	return lo + (hi - lo) * bot_rand(b)
+}
+
+// A random number from 0 up to but not including 1, from the stream for its dashes and flights.
+bot_roll :: proc(b: ^Bot) -> f32 {
+	x := b.move_rng
+	x ~= x << 13
+	x ~= x >> 17
+	x ~= x << 5
+	b.move_rng = x
+	return f32(x >> 8) / f32(1 << 24)
+}
+
+bot_roll_between :: proc(b: ^Bot, lo, hi: f32) -> f32 {
+	return lo + (hi - lo) * bot_roll(b)
 }
 
 // The signed short way round from the angle `a` to the angle `b`, in radians, from -pi to pi.
@@ -263,12 +292,15 @@ bot_step :: proc(b: ^Bot, view: ^Match_View, me: u8, dt: f32) -> (act: Bot_Act) 
 		b.strafe_left = bot_between(b, BOT_STRAFE_MIN, BOT_STRAFE_MAX)
 	}
 	wish := dir * radial + [2]f32{-dir.y, dir.x} * (b.strafe_dir * BOT_CIRCLE * (1 - abs(radial)))
-	wish += bot_dodge(b, view, me, self.pos, dt)
+	dodge := bot_dodge(b, view, me, self.pos, dt)
+	wish += dodge
 	wish += bot_inward(self.pos)
 	wish = bot_limit(wish)
 
 	act.input = bot_stick(wish, b.heading)
 	act.input.jump = bot_jump(b, dt)
+	act.input.jet = bot_flight(b, self, dt)
+	act.input.dash = bot_dash(b, self, dodge)
 
 	// Throws when it faces the aim, the target is in reach, it has seen them for a moment, and its
 	// last throw is long enough ago.
@@ -317,6 +349,48 @@ bot_jump :: proc(b: ^Bot, dt: f32) -> bool {
 	held := b.jump_hold > 0
 	b.jump_hold = max(b.jump_hold - dt, 0)
 	return held
+}
+
+// How the bot uses the jetpack now and then: whether it is held this step. Every few seconds it flies for a short
+// time, if the tank holds enough, which lifts it out of the way of anything thrown low.
+bot_flight :: proc(b: ^Bot, self: Player_View, dt: f32) -> bool {
+	b.fly_in -= dt
+	if b.fly_in <= 0 {
+		b.fly_in = bot_roll_between(b, BOT_FLY_MIN, BOT_FLY_MAX)
+		if self.fuel >= BOT_FLY_FUEL {
+			b.fly_left = bot_roll_between(b, BOT_FLY_HELD_MIN, BOT_FLY_HELD_MAX)
+		}
+	}
+	held := b.fly_left > 0 && self.fuel > 0
+	b.fly_left = max(b.fly_left - dt, 0)
+	return held
+}
+
+// Which way a dash goes to carry the bot along the push `wish` on the floor, as the bot sees it with its heading. A
+// push that is as much to one side as ahead goes to the side.
+bot_dash_for :: proc(wish: [2]f32, heading: f32) -> Dash {
+	s, c := math.sin(heading), math.cos(heading)
+	ahead := wish.x * s - wish.y * c
+	right := wish.x * c + wish.y * s
+	if abs(ahead) > abs(right) {
+		return ahead > 0 ? .Forward : .Back
+	}
+	return right > 0 ? .Right : .Left
+}
+
+// Whether the bot dashes this step. When a sidestep begins it is decided once whether this one is a dash
+// (`dash_chance`), and then the bot dashes the way of the sidestep as soon as its dash is ready, once.
+bot_dash :: proc(b: ^Bot, self: Player_View, dodge: [2]f32) -> Dash {
+	dodging := dodge != {}
+	if dodging && !b.dodging {
+		b.dash_next = bot_roll(b) < b.dash_chance
+	}
+	b.dodging = dodging
+	if dodging && b.dash_next && dash_ready(self) {
+		b.dash_next = false
+		return bot_dash_for(dodge, b.heading)
+	}
+	return .None
 }
 
 // A push away from the paths of the balloons coming at the bot: for each one of somebody else's

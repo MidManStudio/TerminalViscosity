@@ -86,6 +86,23 @@ draw_arena_jump_button :: proc(w, h: f32, face: arena.Jump_Face, usable: bool) {
 	draw_button(arena_jump_button(w, h), label, fill, edge, ink)
 }
 
+// The reload button sits above the jump button, the same size. It is bright when the basket is short and no reload
+// is going, which is when a press does something, and dim otherwise, and it says "loading" while one goes.
+arena_reload_button :: proc(w, h: f32) -> [4]f32 {
+	j := arena_jump_button(w, h)
+	return {j.x, j.y - j.w - 16, j.z, j.w}
+}
+
+draw_arena_reload_button :: proc(w, h: f32, reloading, short: bool) {
+	fill := rl.Color{10, 28, 18, 200}
+	edge := rl.Color{120, 230, 150, 240}
+	ink := rl.RAYWHITE
+	if reloading || !short {
+		fill, edge, ink = {10, 18, 28, 120}, {200, 210, 222, 100}, {200, 210, 222, 150}
+	}
+	draw_button(arena_reload_button(w, h), reloading ? "loading" : "reload", fill, edge, ink)
+}
+
 // The words on the dash button: the way it dashes.
 dash_label :: proc(dir: arena.Dash) -> cstring {
 	switch dir {

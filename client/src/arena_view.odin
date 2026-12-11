@@ -232,15 +232,19 @@ arena_basket_draw :: proc(av: ^Arena_View, v: carry.View, slots: ^[carry.LOADOUT
 	ax, ay, az := v.right, v.up, v.back
 	w, h, d := arena.BASKET_SIZE.x, arena.BASKET_SIZE.y, arena.BASKET_SIZE.z
 	t := BASKET_WALL_M
-	draw_oriented_box(o - ay * (h * 0.5 - t * 0.5), ax, ay, az, {w, t, d}, BASKET_INSIDE)
+	rim := f32(0.014) // how thick the rim is, which sits on top of the sides
+	// No two boxes share a plane where both can be seen, which on a phone shows as flicker whenever the view moves: the
+	// floor is a hair smaller than the room between the sides, the sides at the front and back run the whole width and
+	// the other two only between them, and the rim and the handle sit on top and do not overlap what is under them.
+	draw_oriented_box(o - ay * (h * 0.5 - t * 0.5), ax, ay, az, {w - 2 * t - 0.004, t, d - 2 * t - 0.004}, BASKET_INSIDE)
 	for side in ([2]f32{-1, 1}) {
 		draw_oriented_box(o + az * (side * (d * 0.5 - t * 0.5)), ax, ay, az, {w, h, t}, BASKET_WICKER)
-		draw_oriented_box(o + ax * (side * (w * 0.5 - t * 0.5)), ax, ay, az, {t, h, d}, BASKET_WICKER)
-		draw_oriented_box(o + ay * (h * 0.5) + az * (side * (d * 0.5)), ax, ay, az, {w + 0.012, 0.014, 0.02}, BASKET_RIM)
-		draw_oriented_box(o + ay * (h * 0.5) + ax * (side * (w * 0.5)), ax, ay, az, {0.02, 0.014, d + 0.012}, BASKET_RIM)
-		draw_oriented_box(o + ay * (h * 0.5 + 0.055) + ax * (side * (w * 0.5 - 0.008)), ax, ay, az, {0.012, 0.11, 0.012}, BASKET_RIM)
+		draw_oriented_box(o + ax * (side * (w * 0.5 - t * 0.5)), ax, ay, az, {t, h, d - 2 * t}, BASKET_WICKER)
+		draw_oriented_box(o + ay * (h * 0.5 + rim * 0.5) + az * (side * (d * 0.5 - t * 0.5)), ax, ay, az, {w + 0.008, rim, 0.02}, BASKET_RIM)
+		draw_oriented_box(o + ay * (h * 0.5 + rim * 0.5) + ax * (side * (w * 0.5 - t * 0.5)), ax, ay, az, {0.02, rim, d - t - 0.02}, BASKET_RIM)
+		draw_oriented_box(o + ay * (h * 0.5 + rim + 0.05) + ax * (side * (w * 0.5 - t * 0.5)), ax, ay, az, {0.012, 0.10, 0.012}, BASKET_RIM)
 	}
-	draw_oriented_box(o + ay * (h * 0.5 + 0.11), ax, ay, az, {w, 0.012, 0.012}, BASKET_RIM)
+	draw_oriented_box(o + ay * (h * 0.5 + rim + 0.106), ax, ay, az, {w - t + 0.012, 0.012, 0.012}, BASKET_RIM)
 	rlgl.End()
 	rlgl.DrawRenderBatchActive()
 	rlgl.EnableBackfaceCulling()

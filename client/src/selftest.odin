@@ -540,7 +540,7 @@ selftest_arena_layout :: proc(failures: ^int) {
 	all_on, none_over, round_ok := true, true, true
 	for s in screens {
 		w, h := s.x, s.y
-		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h), arena_dash_button(w, h), fuel_bar(w, h)}
+		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h), arena_dash_button(w, h), fuel_bar(w, h), arena_reload_button(w, h)}
 		for b, i in boxes {
 			if !box_on_screen(b, w, h) {
 				all_on = false

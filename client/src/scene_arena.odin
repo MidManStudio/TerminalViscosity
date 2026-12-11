@@ -26,6 +26,7 @@ THROW_BUTTON :: 1
 SLOT_BUTTON :: 2 // slot 0; the next slots follow it
 JUMP_BUTTON :: SLOT_BUTTON + carry.LOADOUT_SLOTS
 DASH_BUTTON :: JUMP_BUTTON + 1 // only on the screen while the stick has been out at the rim
+RELOAD_BUTTON :: DASH_BUTTON + 1 // fills the basket again
 ARENA_SPLASH_SCALE :: f32(4) // bursts are drawn this many times the lab's size, or they are specks across the sand
 ARENA_BLAST_SHOWN_VOLATILITY :: f32(0.8) // an explosion is drawn as a blast of this volatility: the world does not work one out yet
 ARENA_CLOUD_SECONDS :: f32(4) // how long a cloud of gas is drawn for, which is only how it looks: it does nothing to a player
@@ -55,7 +56,9 @@ Arena :: struct {
 	controls:    Controls,
 	jump_tap:    arena.Jump_Tap, // tells a second tap of the jump button, held, which is the jetpack
 	dash_pad:    arena.Dash_Pad, // whether the dash button shows, and the way it dashes
-	slots:       [carry.LOADOUT_SLOTS]arena.Slot,
+	slots:       [carry.LOADOUT_SLOTS]arena.Slot, // the balloons in the basket, which are used up when they are thrown
+	full:        [carry.LOADOUT_SLOTS]arena.Slot, // the balloons the match started with, which a reload gives back
+	reload:      arena.Reload,
 	thrower:     arena.Thrower,
 	view:        Arena_View,
 	pool:        Character_Pool, // the other players, drawn as the temporary character
@@ -95,6 +98,7 @@ arena_load :: proc(game: ^Game) -> rawptr {
 		}
 	}
 	a.slots = arena.slots_from_loadout(&game.loadout)
+	a.full = a.slots
 	arena.thrower_init(&a.thrower, &a.slots)
 
 	balloon_shader, balloon_ok := load_balloon_shader()
@@ -209,7 +213,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	platform_pointers(&pointers)
 	// The dash button takes no finger while it is not on the screen: its box is then a point off the corner.
 	dash_box := arena.dash_pad_shown(a.dash_pad) ? arena_dash_button(w, h) : [4]f32{-1, -1, 0, 0}
-	buttons := [DASH_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h), dash_box}
+	buttons := [RELOAD_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h), dash_box, arena_reload_button(w, h)}
 	controls_update(&a.controls, &pointers, w, h, buttons[:], 1 << THROW_BUTTON)
 	if button_pressed(&a.controls, SWITCH_BUTTON) {
 		game_switch(game, .Lab_Room)
@@ -235,6 +239,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	throw_down := button_held(&a.controls, THROW_BUTTON)
 	jump_down := button_held(&a.controls, JUMP_BUTTON)
 	dash_pressed := button_pressed(&a.controls, DASH_BUTTON)
+	reload_pressed := button_pressed(&a.controls, RELOAD_BUTTON)
 	when ODIN_PLATFORM_SUBTARGET != .Android {
 		if rl.IsKeyDown(.E) {
 			throw_down = true
@@ -263,6 +268,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		if rl.IsKeyDown(.A) || rl.IsKeyDown(.LEFT) {
 			push.x -= 1
 		}
+		reload_pressed ||= rl.IsKeyPressed(.R)
 		// Shift dashes the way the keys push, which is at the rim whenever one is down.
 		if rl.IsKeyPressed(.LEFT_SHIFT) {
 			if dir, rim := arena.dash_of_stick(push / max(1, math.sqrt(push.x * push.x + push.y * push.y))); rim {
@@ -292,11 +298,24 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		arena.thrower_cancel(&a.thrower)
 		throw_down = false
 	}
-	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down, dt); fire && !down && !choking {
+	// A reload fills the basket again after a wait, and nothing is thrown during it. A balloon that is thrown is used up.
+	if reload_pressed && arena.reload_start(&a.reload, &a.thrower, &a.slots, &a.full) {
+		arena_toast(a, "reloading")
+		throw_down = false
+	}
+	if arena.reload_step(&a.reload, &a.thrower, &a.slots, &a.full, dt) {
+		arena_toast(a, "the basket is full again")
+	}
+	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down && !arena.reloading(a.reload), dt); fire && !down && !choking {
 		s := a.slots[a.thrower.selected]
 		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, harm = s.harm, compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
 		if !thrown {
 			arena_toast(a, "the throw was refused")
+		} else {
+			arena.throw_spent(&a.thrower, &a.slots)
+			if arena.basket_empty(&a.slots) {
+				arena_toast(a, "the basket is empty: press reload")
+			}
 		}
 	}
 
@@ -421,9 +440,9 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	size := max(i32(18), game.screen_h / 36)
 	draw_switch_button(w, h, "lab")
 	when ODIN_PLATFORM_SUBTARGET == .Android {
-		rl.DrawText("left thumb walks (all the way out shows dash), right thumb looks, round pad throws, tap jump twice and hold to fly", 20, 20, size, {40, 52, 66, 255})
+		rl.DrawText("left thumb walks (all the way out shows dash), right thumb looks, round pad throws, tap jump twice to fly, reload when empty", 20, 20, size, {40, 52, 66, 255})
 	} else {
-		rl.DrawText("WASD walk, shift dashes, mouse looks, space jumps (twice and hold to fly), E or the round pad throws, 1 2 3 choose", 20, 20, size, {40, 52, 66, 255})
+		rl.DrawText("WASD walk, shift dashes, mouse looks, space jumps (twice and hold to fly), E or the round pad throws, R reloads, 1 2 3 choose", 20, 20, size, {40, 52, 66, 255})
 	}
 	rl.DrawFPS(20, 20 + size + 8)
 	if a.host != nil {
@@ -460,6 +479,7 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_text_centered("back in a moment", i32(w * 0.5), i32(h * 0.38) + size * 3 + 8, size, {40, 52, 66, 255})
 	}
 	draw_arena_jump_button(w, h, face, jump_usable)
+	draw_arena_reload_button(w, h, arena.reloading(a.reload), arena.basket_short(&a.slots, &a.full))
 	if arena.dash_pad_shown(a.dash_pad) {
 		draw_arena_dash_button(w, h, a.dash_pad.dir, dash_ready)
 	}

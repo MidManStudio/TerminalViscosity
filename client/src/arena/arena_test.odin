@@ -138,16 +138,17 @@ fill_is_rounded_and_kept_inside_what_a_balloon_holds :: proc(t: ^testing.T) {
 }
 
 @(test)
-an_empty_loadout_offers_one_practice_water_balloon :: proc(t: ^testing.T) {
+an_empty_loadout_offers_a_practice_water_balloon_in_every_slot :: proc(t: ^testing.T) {
 	lo := loadout_with({})
 	s := slots_from_loadout(&lo)
-	testing.expect_value(t, s[0].used, true)
-	testing.expect_value(t, s[0].compound, u16(chemistry.Id.Water))
-	testing.expect_value(t, s[0].ml, PRACTICE_ML)
-	testing.expect_value(t, s[0].practice, true)
-	testing.expect_value(t, s[0].mix.count, 1)
-	testing.expect_value(t, chemistry.dominant(&s[0].mix), chemistry.Id.Water)
-	testing.expect(t, !s[1].used && !s[2].used, "only the first slot is offered")
+	for i in 0 ..< carry.LOADOUT_SLOTS {
+		testing.expect_value(t, s[i].used, true)
+		testing.expect_value(t, s[i].compound, u16(chemistry.Id.Water))
+		testing.expect_value(t, s[i].ml, PRACTICE_ML)
+		testing.expect_value(t, s[i].practice, true)
+		testing.expect_value(t, s[i].mix.count, 1)
+		testing.expect_value(t, chemistry.dominant(&s[i].mix), chemistry.Id.Water)
+	}
 }
 
 @(test)

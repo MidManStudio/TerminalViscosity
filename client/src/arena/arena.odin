@@ -233,8 +233,8 @@ Slot :: struct {
 	practice: bool,
 }
 
-// The balloons the arena offers, hook for hook as in the lab. With nothing on any hook the
-// first slot is a practice water balloon, so the arena can still be tried.
+// The balloons the arena offers, hook for hook as in the lab. With nothing on any hook every slot is a practice water
+// balloon, so the basket is not empty and the arena can still be tried.
 slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]Slot) {
 	any_used := false
 	for item, i in lo.slots {
@@ -254,15 +254,17 @@ slots_from_loadout :: proc(lo: ^carry.Loadout) -> (slots: [carry.LOADOUT_SLOTS]S
 		}
 	}
 	if !any_used {
-		slots[0] = {
-			used     = true,
-			compound = u16(chemistry.Id.Water),
-			ml       = PRACTICE_ML,
-			burst    = chemistry.PLAIN_BURST,
-			harm     = chemistry.PLAIN_HARM,
-			practice = true,
+		for i in 0 ..< carry.LOADOUT_SLOTS {
+			slots[i] = {
+				used     = true,
+				compound = u16(chemistry.Id.Water),
+				ml       = PRACTICE_ML,
+				burst    = chemistry.PLAIN_BURST,
+				harm     = chemistry.PLAIN_HARM,
+				practice = true,
+			}
+			chemistry.mix_add(&slots[i].mix, .Water, f32(PRACTICE_ML), carry.SINK_PURITY, carry.ROOM_C)
 		}
-		chemistry.mix_add(&slots[0].mix, .Water, f32(PRACTICE_ML), carry.SINK_PURITY, carry.ROOM_C)
 	}
 	return
 }
