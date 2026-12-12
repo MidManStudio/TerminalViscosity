@@ -1217,6 +1217,22 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 ### `bot_move_test.odin`
 **What it does:** A bot dashes the way it sidesteps, with the dash across the path of the balloon, once for each sidestep, waits for its dash to be ready and then dashes, never dashes when it sees nothing or is knocked out or has no chance, and dashes in about half of its sidesteps as it is played (70 to 130 of 200). The way it dashes follows its push and heading, and a push as much to the side as ahead goes to the side. It flies every 5 to 10 s for 0.5 to 1.2 s, never starts with under 0.6 of a tank, and stops when the tank is empty. Every bot has its own first flight, and the dash and flight choices leave its other choices as they were: two bots of one seed, one with all of them and one with none, throw and walk and jump the same.
 
+### `assist.odin`
+**What it does:** Aim assist for the player's throw, in package `arena`. When somebody stands near where the player aims, the throw is bent toward where they will be, with the arc and the lead worked out for the strength the throw is charged to. `assist_solve` is the bots' solver with the speed given and not chosen: it finds the pitch that reaches a player at a place going at a speed, three passes for the flight time. `assist_aim` picks the player in a cone of 0.15 rad (about 8.6 degrees) round the aim whose chest is nearest the aim, between 2 and 40 m away and not knocked out, and bends the aim 0.9 of the way to the solved throw, unless the throw is too weak to reach them, when it is left as aimed. The `Assist` it returns says whether there is somebody in the cone, whether the throw reaches them, who, and the direction. `Tracker` works out how fast each player goes from how far they moved, smoothed, as the bots do. `project_point` says where a point is on the screen for the ring.
+
+**Decisions:**
+- The owner's design says throwing needs aim assist, and chose it as the next piece. Other games' notes call the kind that bends the shot at the moment it is thrown bullet magnetism, say it is the least noticed, and a study of aim assists in a 3D shooter found it worked well in many situations. It is built here, and the kinds that move the view (friction, which slows the turn over a target, and snap) are not.
+- With a lobbed balloon most of the help is the arc, which a player cannot judge: the bend is 15 to 30 degrees at 8 to 10 m with a throw charged to 11 m/s. A throw is helped only if the charge reaches, so a long throw needs charging whatever the aim.
+- The numbers are first guesses. A strength of 0.8 left a walking player a half metre ahead of the balloon and 0.9 hits most, and the lead is 0.9 of the way, so the throw is a little behind a player who keeps going. Whether it should hit more or less is open.
+- A throw is helped toward a bot that does not dodge: in a headless run of 38 throws a balloon came 2.25 m from a bot on average with the assist and 5.4 m without. Against bots that dodge, as they do now, the two came to 3.40 and 3.43 m, so the assist does not beat a bot that sees it coming.
+- The assist is the client's. The world gets a direction and a power, as before, and does not know about it.
+
+**Tests:** `assist_test.odin`.
+
+### `assist_test.odin`
+**What it does:** A throw aimed straight at a player, which a balloon falls short of, is bent up to meet them at every range and strength that reach, and a plain one does not; a walking player is led, in four directions, and the assisted throw comes within 0.3 of the plain one's distance. The bend is 0.9 of the way to the solved throw and stays a unit vector. A throw off by less than the cone is pulled in to well under half the miss. Players outside the cone, too near, too far, knocked out, or alone are not helped toward, and neither is a thrower who is down. Of two players in the cone the one nearer the aim is chosen. A throw that cannot reach is thrown as aimed, with a candidate and no help. A player three metres up is met. The solved throw passes within 0.12 m of the chest of a player standing, at several ranges and strengths and in the air, and a lob at a walking player is within 0.34 m only if the flight time allows for how steeply it goes. The tracker learns a speed, smooths it by dt times 8 per step, forgets a player who leaves, starts again for one who returns, and leaves an id it has no place for. The projection gives the middle for a point dead ahead, 0.0643 and 0.1428 for a metre to the right and up at 10 m, nothing for a point behind or nearer than 0.1 m, and 1 at the edge of the field of view.
+
+
 
 
 
@@ -1259,6 +1275,8 @@ The basket is built so that no two of its boxes lie in one plane where both can 
 
 The reload button is drawn bright when the basket is short and no reload is going, dim when it is full or a reload is going, and says "loading" while it goes.
 
+**The ring.** `draw_assist_ring` draws a ring round the chest of the player a throw would be bent toward, orange when the throw reaches at the strength it is charged to and dim when they are near the aim and out of reach, so a player can tell before the throw is let go. Its size follows the distance. It is made of circle outlines and not a ring call, which takes a float-only struct by value, which the Android build avoids.
+
 ### `scene_arena.odin`
 **What it does:** The arena scene. On load it builds the coliseum, starts the local match, takes the three slots from the loadout, and faces the player toward the middle. Each frame it reads the pointers, chooses a slot from a slot square or the keys 1, 2, and 3, turns the look by the drag, and sends the stick and the heading to the match. The match has three bots. It runs the throw button and sends a throw where the player looks when the button is let go, steps the match, and shows each burst as a splash four times the size of a lab pop, or as a blast and a flash of the screen if the simulation ever says the burst was violent. The camera is at the eye of the player as the match places it, with the view knocked by a blast. The coliseum is drawn first, then the balloon in the hand and the balloons in flight, then the other players, then the effects. A desktop walks with WASD or the arrows, drags the mouse to look, jumps with space, holds E and lets go to throw, and chooses with 1, 2, and 3. A phone walks with the left thumb and looks with the right, and has a jump button above the throw button, as the lab has, that is dim in the air. A burst is drawn by what the balloon became. A splash is drops, as before. An explosion is a blast and a flash (`ARENA_BLAST_SHOWN_VOLATILITY` stands in for a volatility, because the world works none out). A gas is a cloud of mist that keeps coming from where the balloon burst for `ARENA_CLOUD_SECONDS`, grey for smoke and the color of the compound for the rest, at most `ARENA_MAX_CLOUDS` at once. The cloud is only how it looks: what a gas does to a player is put on them once, at the burst, by the world. A player who is choking cannot throw: the throw in progress is let go of, the button is dim and nothing is thrown. A status taking a hit point at a time is a small flash and not the hit marker's size. The line over the throw button says what the balloon in the selected slot will become.
 
@@ -1276,6 +1294,8 @@ A finger on the throw pad charges the throw and turns the view by how far the fi
 The basket is drawn with the other balloons, in the 3D part, from the same view directions the balloon in the hand uses.
 
 **Reload.** The reload button is the eighth button in the list given to the controls and sits above the jump button. A press, or the R key, starts a reload if the basket is short, and a thrown balloon is used up only when the world took the throw. A toast says when the basket is empty, when a reload begins and when the basket is full again.
+
+**Aim assist.** `tracker_update` runs each frame on the view. When the throw is let go, `assist_aim` bends the direction for the power it was charged to, and the world gets that direction. Every frame the same is worked out for the strength charged to now, a tap when not charging, for the ring on the screen, and not at all while the player is down, choking or reloading or has nothing to throw.
 
 ### `arena.fs`
 **What it does:** The fragment shader of the coliseum. There are two versions, `shaders/glsl330/` for desktop and `shaders/glsl100/` for OpenGL ES 2 and the browser, and both use the lab's vertex shader. It is the lab's shading, a ground and sky ambient term, a key light, full brightness for anything emissive, a sheen on glossy surfaces, and the light of a blast, in a sunlit setting: the ambient is warmer from below, the key light is stronger and from a lower angle, and the haze is the colour of the sky and starts at 45 m instead of 10.
@@ -1977,6 +1997,12 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `bot_move_test.odin`
 - Written with the bot movement. The first test of the share of sidesteps that are dashes found 0 of 200 because the helper that makes a bot gave every bot the same stream for its dashes, and it now gives each its own. A condition in the flight, that no flight is going when a new one starts, was redundant, since a flight is shorter than the wait, and was taken out.
 
+### `assist.odin`
+- New. A first strength of 0.8 was tried on walking players in a scratch run: it came within 0.6 and 0.72 m of two of them, which misses, and 0.9 and 1.0 came within 0.39 and 0.19. The first headless run of 22 throws with and without the assist showed no difference in damage, which was noise, and the next of 38 throws, by the nearest approach of each balloon, showed it only when the bots did not dodge. 35 deliberate changes were all caught after the tests were tightened: a first try left four alive, because the hand's reach, its rise and the pitch in the flight time shift a throw by under a hand's width and the first tests allowed that, and a test of the near limit had aimed 9 degrees off and was cut by the cone first. A condition that the thrower is not the one helped toward, the vertical speed that was set to zero, and the reset of the speed of a player seen for the first time, which is already zero, were redundant and were taken out.
+
+### `assist_test.odin`
+- Written with `assist.odin`. The test of the tracker after a stop first built its view a step ahead, so the player had not stopped, and a view that comes with no time passed first set the speed to zero. It now leaves the speed alone and takes the place.
+
 ### `host_local.odin`
 - The slot of a balloon holds its mixture and the throw sends the main compound and the whole volume. See `loadout.odin`.
 - The three-bot match was run for thirty seconds in the selftest with one seed only. Whether it holds up over longer matches, other seeds and a player who moves has not been tried.
@@ -2006,6 +2032,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `draw_status_line` is new and has not been seen on a phone: its place under the bar and its size, the same as the bar's text, are guesses.
 - The fuel bar and the dash button are new and have not been seen on a phone. The status line moved from 6 to 20 pixels under the health bar.
 - `arena_reload_button` and its drawing are new. The layout check includes it.
+- `draw_assist_ring` is new and has not been seen on a phone.
 
 ### `scene_arena.odin`
 - The buttons are now found by named numbers (`THROW_BUTTON` and the others) and not by bare numbers, because the list the scene gives the controls is in a fixed order and a mistaken number would press the wrong button.
@@ -2022,6 +2049,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The jump and the jetpack and the dash button are new and have not been seen on a phone: where the dash button lies, whether it is quick enough to reach with the right thumb while the left holds the stick at the rim, and the flames and dust have only run in the selftest and the checks. On a desktop the dash button shows whenever a key is down, because a key is always at the rim.
 - The call of `arena_view_draw` passes the basis of the camera and whether the player is up.
 - The basket holds what is left of the slots, and `a.full` keeps what the match started with for a reload.
+- The throw is bent by the assist, and the ring is drawn from the camera's own directions, which include the shake of a blast, and not from the look.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.

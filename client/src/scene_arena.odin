@@ -59,6 +59,8 @@ Arena :: struct {
 	slots:       [carry.LOADOUT_SLOTS]arena.Slot, // the balloons in the basket, which are used up when they are thrown
 	full:        [carry.LOADOUT_SLOTS]arena.Slot, // the balloons the match started with, which a reload gives back
 	reload:      arena.Reload,
+	tracker:     arena.Tracker, // how fast the other players go, for leading them
+	assist:      arena.Assist, // who the throw would be bent toward right now, for the ring on the screen
 	thrower:     arena.Thrower,
 	view:        Arena_View,
 	pool:        Character_Pool, // the other players, drawn as the temporary character
@@ -308,7 +310,9 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	}
 	if fire, power := arena.thrower_update(&a.thrower, &a.slots, throw_down && !arena.reloading(a.reload), dt); fire && !down && !choking {
 		s := a.slots[a.thrower.selected]
-		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, harm = s.harm, compound = s.compound, ml = s.ml, dir = arena.look_dir(a.look), power = power})
+		// The throw is bent toward a player near where it is aimed, by the assist, for the strength it was charged to.
+		aimed := arena.assist_aim(arena.host_view(&a.table), &a.tracker, arena.LOCAL_PLAYER, arena.look_dir(a.look), power)
+		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, harm = s.harm, compound = s.compound, ml = s.ml, dir = aimed.dir, power = power})
 		if !thrown {
 			arena_toast(a, "the throw was refused")
 		} else {
@@ -326,6 +330,14 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	}
 	arena_watch_health(a, view)
 	arena_flames(a, view)
+
+	// Who a throw would be bent toward, for the ring: with the strength it is charged to now, a tap when it is not.
+	arena.tracker_update(&a.tracker, view, dt)
+	a.assist = {}
+	if !down && !choking && arena.can_throw(a.reload, &a.thrower, &a.slots) {
+		power := a.thrower.charging ? arena.charge_power(a.thrower.charge) : arena.POWER_MIN
+		a.assist = arena.assist_aim(view, &a.tracker, arena.LOCAL_PLAYER, arena.look_dir(a.look), power)
+	}
 
 	eye := Vec3{0, arena.EYE_HEIGHT, 0}
 	if p, found := arena.view_player(view, arena.LOCAL_PLAYER); found {
@@ -473,6 +485,17 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	}
 	draw_health_bar(w, h, local_hp)
 	draw_fuel_bar(w, h, fuel)
+	if a.host != nil && a.assist.candidate {
+		if target, found := arena.view_player(arena.host_view(&a.table), a.assist.target); found {
+			camera := arena_camera(a)
+			forward := linalg_normalize(camera.target - camera.position)
+			right := linalg_normalize(linalg_cross(forward, {0, 1, 0}))
+			up := linalg_cross(right, forward)
+			if nx, ny, depth, ok := arena.project_point(camera.position, forward, right, up, target.pos + {0, arena.BOT_CHEST, 0}, ARENA_FOV, w / h); ok {
+				draw_assist_ring(w, h, nx, ny, depth, a.assist.active)
+			}
+		}
+	}
 	draw_status_line(w, h, arena_statuses(a))
 	if down {
 		draw_text_centered("knocked out", i32(w * 0.5), i32(h * 0.38), size * 3, {235, 70, 60, 255})

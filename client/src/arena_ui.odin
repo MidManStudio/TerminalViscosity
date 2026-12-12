@@ -10,6 +10,7 @@ import "carry"
 import "chem"
 import "chemistry"
 import "core:fmt"
+import "core:math"
 import rl "vendor:raylib"
 
 SLOT_GAP :: f32(14)
@@ -129,6 +130,19 @@ draw_arena_dash_button :: proc(w, h: f32, dir: arena.Dash, ready: bool) {
 		fill, edge, ink = {10, 18, 28, 120}, {200, 210, 222, 100}, {200, 210, 222, 150}
 	}
 	draw_button(arena_dash_button(w, h), dash_label(dir), fill, edge, ink)
+}
+
+// A ring round the player that a throw would be bent toward: orange when the throw reaches them at the strength it is
+// charged to, which is when it is bent, and dim when they are near the aim and out of reach. `nx` and `ny` are where
+// their chest is on the screen, from -1 to 1, and `depth` how far they are, which sets the size of the ring.
+draw_assist_ring :: proc(w, h, nx, ny, depth: f32, active: bool) {
+	half := math.tan(ARENA_FOV * math.PI / 360)
+	cx, cy := (nx * 0.5 + 0.5) * w, (0.5 - ny * 0.5) * h
+	r := max(0.55 / (depth * half) * h * 0.5, 14)
+	color := active ? rl.Color{255, 170, 60, 235} : rl.Color{220, 228, 236, 110}
+	for grow in ([?]f32{-1, 0, 1}) {
+		rl.DrawCircleLines(i32(cx), i32(cy), r + grow, color)
+	}
 }
 
 // The box of the jetpack fuel bar: a thin bar just under the health bar.

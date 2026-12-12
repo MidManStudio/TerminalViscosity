@@ -76,6 +76,14 @@ The design says the player carries a basket of balloons in the left hand. Nothin
 - **Where.** 0.55 m ahead, 0.28 m to the left and 0.28 m below the eyes, 0.28 m by 0.10 m by 0.17 m, and the balloons at 0.7 of their size, 0.07 m apart. It does not sway with walking, the dash or the jetpack, and it is hidden while the player is knocked out.
 - **Open.** What a reload should cost, and where the balloons should come from, which is where the lab and the way back for a player with no ammo come in. Whether a knock-out should fill the basket. How many balloons it should hold. Whether a balloon is picked by touching it in the basket. Whether it should sway. Whether the left hand should do anything while the jetpack burns.
 
+### Aim assist (see `assist.odin` in `client/docs/client.md`)
+
+The design says throwing needs aim assist, and the owner chose it as the next piece. Nothing was said about how, so the first one is the kind that bends the shot when it is let go, which other games call bullet magnetism and which is the least noticed.
+
+- **What it does.** A player in a cone of 8.6 degrees round the aim, between 2 and 40 m, is helped toward: the throw is bent 0.9 of the way to the throw that meets them, with the arc for the strength it was charged to and a lead of 0.9 of their walk. A throw too weak to reach is left as aimed. A ring on the screen shows who, orange when the charge reaches and dim when not.
+- **What it does not do.** It does not move the view, slow the turn over a target, or snap to one. It does not beat a bot that sees the balloon coming and sidesteps or dashes.
+- **Open.** The cone, the strength and the lead, which are all first guesses, and whether it should be weaker against players than bots, or off for a bet fight between labs. Whether the view should be slowed over a target, which suits a touch screen. Whether it should lead a player who is flying. Whether a player should be able to turn it off.
+
 ### Reactions by compound (the owner's idea)
 
 The owner will rework the chemicals and the recipes himself, and proposed that instead of one general reaction matrix each compound gets its own page of reactions, that more than two compounds can be combined to make something else, and that the player buys or unlocks certain mixtures. Questions that the owner will have to settle when he does:
