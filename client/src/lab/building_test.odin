@@ -51,7 +51,7 @@ the_doors_of_the_building_are_where_they_were_put :: proc(t: ^testing.T) {
 	testing.expect_value(t, hall.doors[1], Door{.North, -8, .Shop, 0})
 	testing.expect_value(t, hall.doors[2], Door{.South, 0, .Range, 0})
 	testing.expect_value(t, hall.doors[3], Door{.North, 8, .Broker, 0})
-	testing.expect(t, hall.half_w == 18 && hall.half_d == 1.5 && hall.height == 3.0, "the hallway is 36 by 3 metres and 3 high")
+	testing.expect(t, hall.half_w == 18 && hall.half_d == 3 && hall.height == 4.2, "the hallway is 36 by 6 metres and 4.2 high")
 	for p in ([3]Place{.Shop, .Range, .Broker}) {
 		s := place_shape(p)
 		testing.expectf(t, s.half_w == 5 && s.half_d == 4 && s.door_count == 1, "%v is a room of 10 by 8 metres with one door", p)
@@ -105,9 +105,9 @@ a_door_is_in_its_wall_and_faces_into_the_place :: proc(t: ^testing.T) {
 	testing.expect_value(t, door_center(lab_s, lab_s.doors[0]), [2]f32{12, 6.2})
 	hall := place_shape(.Hallway)
 	testing.expect_value(t, door_center(hall, hall.doors[0]), [2]f32{-18, 0})
-	testing.expect_value(t, door_center(hall, hall.doors[1]), [2]f32{-8, -1.5})
-	testing.expect_value(t, door_center(hall, hall.doors[2]), [2]f32{0, 1.5})
-	testing.expect_value(t, door_center(hall, hall.doors[3]), [2]f32{8, -1.5})
+	testing.expect_value(t, door_center(hall, hall.doors[1]), [2]f32{-8, -3})
+	testing.expect_value(t, door_center(hall, hall.doors[2]), [2]f32{0, 3})
+	testing.expect_value(t, door_center(hall, hall.doors[3]), [2]f32{8, -3})
 }
 
 @(test)
@@ -120,7 +120,7 @@ the_floor_that_goes_through_a_door_is_the_width_of_the_opening_less_a_margin :: 
 	testing.expect(t, abs(z.min_x + 0.7) < 1e-4 && abs(z.max_x - 0.7) < 1e-4 && abs(z.min_z - 3.45) < 1e-4 && abs(z.max_z - 4) < 1e-4, "the shop's door on the south wall")
 	hall := place_shape(.Hallway)
 	z = door_zone(hall, hall.doors[1])
-	testing.expect(t, abs(z.min_x + 8.7) < 1e-4 && abs(z.max_x + 7.3) < 1e-4 && abs(z.min_z + 1.5) < 1e-4 && abs(z.max_z + 0.95) < 1e-4, "a door on the north wall")
+	testing.expect(t, abs(z.min_x + 8.7) < 1e-4 && abs(z.max_x + 7.3) < 1e-4 && abs(z.min_z + 3) < 1e-4 && abs(z.max_z + 2.45) < 1e-4, "a door on the north wall")
 	z = door_zone(hall, hall.doors[0])
 	testing.expect(t, abs(z.min_x + 18) < 1e-4 && abs(z.max_x + 17.45) < 1e-4 && abs(z.min_z + 0.7) < 1e-4 && abs(z.max_z - 0.7) < 1e-4, "a door on the west wall")
 }
@@ -158,9 +158,9 @@ a_player_comes_out_of_a_door_in_front_of_it_facing_away_from_its_wall :: proc(t:
 	x, z, yaw = door_arrival(.Hallway, 0)
 	testing.expect(t, abs(x + 16.7) < 1e-4 && abs(z) < 1e-4 && abs(yaw - math.PI * 0.5) < 1e-4, "the hallway's west end: facing east")
 	x, z, yaw = door_arrival(.Hallway, 1)
-	testing.expect(t, abs(x + 8) < 1e-4 && abs(z + 0.2) < 1e-4 && abs(abs(yaw) - math.PI) < 1e-4, "the north wall: facing south")
+	testing.expect(t, abs(x + 8) < 1e-4 && abs(z + 1.7) < 1e-4 && abs(abs(yaw) - math.PI) < 1e-4, "the north wall: facing south")
 	x, z, yaw = door_arrival(.Hallway, 2)
-	testing.expect(t, abs(x) < 1e-4 && abs(z - 0.2) < 1e-4 && abs(yaw) < 1e-4, "the south wall: facing north")
+	testing.expect(t, abs(x) < 1e-4 && abs(z - 1.7) < 1e-4 && abs(yaw) < 1e-4, "the south wall: facing north")
 	x, z, yaw = door_arrival(.Shop, 0)
 	testing.expect(t, abs(x) < 1e-4 && abs(z - 2.7) < 1e-4 && abs(yaw) < 1e-4, "a room: facing north")
 	// A door that is not there puts the player in the middle, facing north, and does not crash.
@@ -199,28 +199,136 @@ a_player_who_has_come_out_of_a_door_is_not_in_one_and_can_walk_to_each :: proc(t
 }
 
 @(test)
-a_door_is_open_when_the_player_is_near_and_shut_when_far :: proc(t: ^testing.T) {
+the_door_numbers_are_the_ones_the_notes_say :: proc(t: ^testing.T) {
+	testing.expect_value(t, DOOR_OPEN_AT, f32(3))
+	testing.expect_value(t, DOOR_CLOSE_AT, f32(4))
+	testing.expect_value(t, DOOR_SPEED, f32(2))
+	testing.expect_value(t, DOOR_WALK_MS, f32(2.4))
 	s := place_shape(.Lab)
 	d := s.doors[0]
-	testing.expect_value(t, DOOR_OPEN_NEAR, f32(1.5))
-	testing.expect_value(t, DOOR_OPEN_FAR, f32(3.5))
-	testing.expect_value(t, door_openness(s, d, 12, 6.2), f32(1))
-	testing.expect_value(t, door_openness(s, d, 10.5, 6.2), f32(1)) // 1.5 metres from the middle of the door
-	testing.expect_value(t, door_openness(s, d, 8.5, 6.2), f32(0)) // 3.5
-	testing.expect_value(t, door_openness(s, d, 0, 0), f32(0))
-	// Halfway between near and far, 2.5 metres, it is half open, and it only opens more as the player comes nearer.
-	half := door_openness(s, d, 9.5, 6.2)
-	testing.expect(t, abs(half - 0.5) < 1e-4, "half way is half open")
-	testing.expect(t, abs(door_openness(s, d, 9.0, 6.2) - 0.15625) < 1e-4, "3 metres is 0.15625")
-	testing.expect(t, abs(door_openness(s, d, 10.0, 6.2) - 0.84375) < 1e-4, "2 metres is 0.84375")
-	last := f32(0)
-	for k in 0 ..= 40 {
-		o := door_openness(s, d, 12 - DOOR_OPEN_FAR + f32(k) * (DOOR_OPEN_FAR / 40), 6.2)
-		testing.expectf(t, o >= last, "it opens as the player comes nearer: step %d", k)
-		last = o
-	}
 	testing.expect_value(t, door_distance(s, d, 9, 6.2), f32(3))
 	testing.expect(t, abs(door_distance(s, d, 9, 10.2) - 5) < 1e-4, "and a 3 4 5 triangle")
+}
+
+@(test)
+a_door_for_a_player_who_has_just_come_is_open_if_they_are_near_it :: proc(t: ^testing.T) {
+	near := door_anim_start(2.8)
+	testing.expect(t, near.open == 1 && near.want, "within 3 metres it is open")
+	far := door_anim_start(3.2)
+	testing.expect(t, far.open == 0 && !far.want, "farther it is shut")
+}
+
+@(test)
+a_door_takes_half_a_second_to_open_and_to_shut_whatever_the_player_does :: proc(t: ^testing.T) {
+	dt := f32(1.0 / 60)
+	a: Door_Anim
+	for _ in 0 ..< 15 {
+		door_anim_step(&a, 2, dt)
+	}
+	testing.expect(t, abs(a.open - 0.5) < 0.01, "a quarter of a second is half way")
+	for _ in 0 ..< 15 {
+		door_anim_step(&a, 2, dt)
+	}
+	testing.expect(t, a.open > 0.99 && a.open <= 1, "half a second is open")
+	for _ in 0 ..< 60 {
+		door_anim_step(&a, 2, dt)
+	}
+	testing.expect_value(t, a.open, f32(1))
+	for _ in 0 ..< 15 {
+		door_anim_step(&a, 5, dt)
+	}
+	testing.expect(t, abs(a.open - 0.5) < 0.01 && !a.want, "going shut it takes as long")
+	for _ in 0 ..< 60 {
+		door_anim_step(&a, 5, dt)
+	}
+	testing.expect_value(t, a.open, f32(0))
+	// A player who walks to and fro near the door moves it no differently from one who stands still: only the side of
+	// 3 and 4 metres they are on matters.
+	still, fro: Door_Anim
+	for k in 0 ..< 20 {
+		door_anim_step(&still, 2, dt)
+		door_anim_step(&fro, k % 2 == 0 ? 1.0 : 2.9, dt)
+	}
+	testing.expect_value(t, fro.open, still.open)
+}
+
+@(test)
+a_door_goes_on_the_way_it_was_going_between_three_and_four_metres :: proc(t: ^testing.T) {
+	dt := f32(1.0 / 60)
+	opening := Door_Anim{0.5, true}
+	door_anim_step(&opening, 3.5, dt)
+	testing.expect(t, opening.open > 0.5 && opening.want, "a door that was opening goes on opening")
+	shutting := Door_Anim{0.5, false}
+	door_anim_step(&shutting, 3.5, dt)
+	testing.expect(t, shutting.open < 0.5 && !shutting.want, "and one that was shutting goes on shutting")
+	// Beyond 4 metres an open door starts to shut, and within 3 a shut one starts to open.
+	open := Door_Anim{1, true}
+	door_anim_step(&open, 4.5, dt)
+	testing.expect(t, open.open < 1 && !open.want)
+	shut := Door_Anim{0, false}
+	door_anim_step(&shut, 2.5, dt)
+	testing.expect(t, shut.open > 0 && shut.want)
+	// A step does not overshoot either end.
+	big := Door_Anim{0.9, true}
+	door_anim_step(&big, 1, 5)
+	testing.expect_value(t, big.open, f32(1))
+	small := Door_Anim{0.1, false}
+	door_anim_step(&small, 9, 5)
+	testing.expect_value(t, small.open, f32(0))
+}
+
+@(test)
+the_ease_starts_and_ends_gently_and_stays_between_nothing_and_all :: proc(t: ^testing.T) {
+	testing.expect_value(t, door_ease(0), f32(0))
+	testing.expect_value(t, door_ease(1), f32(1))
+	testing.expect_value(t, door_ease(0.5), f32(0.5))
+	testing.expect(t, abs(door_ease(0.25) - 0.15625) < 1e-5 && abs(door_ease(0.75) - 0.84375) < 1e-5, "slow at the ends")
+	testing.expect_value(t, door_ease(-3), f32(0))
+	testing.expect_value(t, door_ease(7), f32(1))
+	last := f32(0)
+	for k in 0 ..= 40 {
+		e := door_ease(f32(k) / 40)
+		testing.expectf(t, e >= last, "it only rises: step %d", k)
+		last = e
+	}
+}
+
+@(test)
+a_player_walks_on_through_a_door_the_way_it_goes_and_comes_to_a_stop_in_the_dark :: proc(t: ^testing.T) {
+	hall := place_shape(.Hallway)
+	// The west door of the hallway, in the wall at x = -18: through it is toward -x.
+	x, z := door_walk_through(hall, hall.doors[0], -17.5, 0, 0.4)
+	testing.expect(t, abs(x + 17.9) < 1e-4 && abs(z) < 1e-4, "along the way the door goes")
+	// A door on the north wall goes toward -z, and one on the south wall toward +z.
+	x, z = door_walk_through(hall, hall.doors[1], -8, -2.5, 0.5)
+	testing.expect(t, abs(x + 8) < 1e-4 && abs(z + 3) < 1e-4, "the north door")
+	x, z = door_walk_through(hall, hall.doors[2], 0, 2.5, 0.5)
+	testing.expect(t, abs(x) < 1e-4 && abs(z - 3) < 1e-4, "the south door")
+	lab_s := place_shape(.Lab)
+	x, z = door_walk_through(lab_s, lab_s.doors[0], 11.6, 6.2, 0.4)
+	testing.expect(t, abs(x - 12) < 1e-4 && abs(z - 6.2) < 1e-4, "the door of the lab, in the east wall")
+	// It stops in the middle of the vestibule, 0.5 of wall and half of its 1.2 depth past the plane of the wall.
+	x, _ = door_walk_through(hall, hall.doors[0], -18.9, 0, 1)
+	testing.expect(t, abs(x + 19.1) < 1e-4, "it stops 1.1 metres through the plane of the wall")
+	// And with no step it does not move.
+	x, z = door_walk_through(hall, hall.doors[0], -17.5, 0.4, 0)
+	testing.expect(t, abs(x + 17.5) < 1e-4 && abs(z - 0.4) < 1e-4, "no step, no move")
+}
+
+@(test)
+a_player_off_the_line_down_the_doorway_is_drawn_toward_it_as_they_walk_through :: proc(t: ^testing.T) {
+	hall := place_shape(.Hallway)
+	// West door: 0.5 m to the south of the middle of the doorway, walking 0.5 m: 0.3 m nearer the line.
+	_, z := door_walk_through(hall, hall.doors[0], -17.5, 0.5, 0.5)
+	testing.expect(t, abs(z - 0.2) < 1e-4, "south of the middle it goes north")
+	_, z = door_walk_through(hall, hall.doors[0], -17.5, -0.5, 0.5)
+	testing.expect(t, abs(z + 0.2) < 1e-4, "and north of it south")
+	// Near the line it comes onto it and does not cross it.
+	_, z = door_walk_through(hall, hall.doors[0], -17.5, 0.1, 0.5)
+	testing.expect(t, abs(z) < 1e-4, "it does not cross the line")
+	// On the north wall the same, with x for z.
+	x, _ := door_walk_through(hall, hall.doors[1], -7.5, -2.5, 0.5)
+	testing.expect(t, abs(x + 7.8) < 1e-4, "east of the middle it goes west")
 }
 
 @(test)
@@ -275,10 +383,10 @@ the_walls_of_a_place_are_where_the_player_stops :: proc(t: ^testing.T) {
 	testing.expect(t, !blocked(hall, 0, 0), "the middle of the hallway")
 	testing.expect(t, !blocked(hall, -17.6, 0), "at the west end, 30 cm from the wall")
 	testing.expect(t, blocked(hall, -17.8, 0), "past that")
-	testing.expect(t, !blocked(hall, 0, 1.15), "near the south wall of the hallway")
-	testing.expect(t, blocked(hall, 0, 1.25), "and past it")
-	testing.expect(t, !blocked(hall, 0, -1.15), "near the north wall")
-	testing.expect(t, blocked(hall, 0, -1.25), "and past it")
+	testing.expect(t, !blocked(hall, 0, 2.65), "near the south wall of the hallway")
+	testing.expect(t, blocked(hall, 0, 2.75), "and past it")
+	testing.expect(t, !blocked(hall, 0, -2.65), "near the north wall")
+	testing.expect(t, blocked(hall, 0, -2.75), "and past it")
 	testing.expect(t, blocked(hall, 18.2, 0), "past the east end")
 	// A layout that says nothing is the lab's room, as the layouts of the lab tests are.
 	empty := Layout{}
@@ -350,4 +458,23 @@ the_doors_of_a_wall_make_openings_whatever_order_they_are_listed_in :: proc(t: ^
 		}
 	}
 	testing.expect_value(t, count, 1)
+}
+
+@(test)
+the_back_of_every_vestibule_is_lit_dimly_in_the_color_of_the_place_it_goes_to :: proc(t: ^testing.T) {
+	l := new(Layout)
+	defer free(l)
+	build_place(l, .Hallway)
+	hall := place_shape(.Hallway)
+	for i in 0 ..< hall.door_count {
+		glow := place_color(hall.doors[i].to)
+		want := [4]u8{glow.r / 4, glow.g / 4, glow.b / 4, 255}
+		found := 0
+		for k in 0 ..< l.box_count {
+			if l.boxes[k].color == want && l.boxes[k].emissive == 0.5 {
+				found += 1
+			}
+		}
+		testing.expectf(t, found == 1, "door %d: %d boxes lit in %v", i, found, want)
+	}
 }

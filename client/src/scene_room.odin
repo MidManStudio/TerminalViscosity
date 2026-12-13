@@ -31,6 +31,8 @@ Room :: struct {
 	player:      lab.Player,
 	mesh:        Lab_Mesh,
 	controls:    Controls,
+	doors:       Door_Anims, // how far open the door of the lab is
+	through:     int, // the door the player has walked into and is going through, or -1
 	props:       carry.Props,
 	hands:       carry.Hands,
 	meshes:      Prop_Meshes,
@@ -497,6 +499,7 @@ room_bar_update :: proc(room: ^Room, w, h: f32) {
 
 room_load :: proc(game: ^Game) -> rawptr {
 	room := new(Room)
+	room.through = -1
 	carry.stock_init(&room.stock)
 	stock_ui_init(&room.stock_ui)
 	carry.props_init(&room.props) // before the stock is read, which says where the stations stand
@@ -509,6 +512,7 @@ room_load :: proc(game: ^Game) -> rawptr {
 		x, z, yaw := lab.door_arrival(.Lab, door)
 		room.player.x, room.player.z, room.player.yaw = x, z, yaw
 	}
+	room.doors = doors_anim_start(.Lab, room.player.x, room.player.z)
 	shader, ok := load_lab_shader()
 	lab_mesh_init(&room.mesh, &room.layout, shader, ok)
 	memory := game.lab_memory
@@ -765,14 +769,21 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	forward := lab.player_flat_forward(&room.player)
 	right := lab.player_flat_right(&room.player)
 	wish := right * push.x + forward * push.y
-	lab.player_move(&room.player, &room.layout, wish, dt)
+	lab_shape := lab.place_shape(.Lab)
+	doors_anim_step(&room.doors, .Lab, room.player.x, room.player.z, dt)
+	if game_door_busy(game) && room.through >= 0 {
+		// On the way through the door: the player walks on through it while the screen goes black.
+		room.player.x, room.player.z = lab.door_walk_through(lab_shape, lab_shape.doors[room.through], room.player.x, room.player.z, lab.DOOR_WALK_MS * dt)
+	} else {
+		lab.player_move(&room.player, &room.layout, wish, dt)
+	}
 	if jump_pressed {
 		lab.player_jump(&room.player)
 	}
 	lab.player_update_air(&room.player, dt)
-	lab_shape := lab.place_shape(.Lab)
 	if i, hit := lab.door_hit(lab_shape, room.player.x, room.player.z); hit {
 		d := lab_shape.doors[i]
+		room.through = i
 		game_go_door(game, d.to, d.arrives)
 	}
 
@@ -982,7 +993,7 @@ room_draw :: proc(game: ^Game, state: rawptr) {
 	}
 	rl.BeginMode3D(camera)
 	lab_mesh_draw(&room.mesh, camera.position)
-	doors_draw(.Lab, room.player.x, room.player.z)
+	doors_draw(.Lab, &room.doors)
 	view := carry.view_of(&room.player)
 	grip, radius := carry.grip_of(&room.props, view)
 	placed: [carry.MAX_HAND_PARTS]carry.Placed

@@ -151,7 +151,7 @@ run :: proc(opts: Options) {
 		draw_scene(&game.fx, game.target, game.heat_strength)
 		scene.draw_ui(&game, game.state)
 		if game.fade > 0 {
-			rl.DrawRectangle(0, 0, game.screen_w, game.screen_h, {0, 0, 0, u8(game.fade * 255)})
+			rl.DrawRectangle(0, 0, game.screen_w, game.screen_h, {0, 0, 0, fade_alpha(game.fade)})
 		}
 		rl.EndDrawing()
 

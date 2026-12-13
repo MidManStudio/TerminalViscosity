@@ -96,6 +96,7 @@ selftest :: proc() -> int {
 	selftest_burst_class(&failures)
 	selftest_building(&failures)
 	selftest_moves(&failures)
+	selftest_door_fade(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -1127,13 +1128,13 @@ selftest_building :: proc(failures: ^int) {
 		game_fade_step(&g, 1.0 / 60)
 		frames += 1
 	}
-	check(failures, frames >= 15 && frames <= 16 && g.fade == 1, "the screen is black in a quarter of a second")
+	check(failures, frames >= 24 && frames <= 25 && g.fade == 1, "the screen is black in 0.4 of a second")
 	check(failures, g.switching && g.next == .Hallway && g.fade_phase == .In && !game_door_busy(&g), "and then the other place is asked for and the screen comes back")
 	for g.fade_phase == .In && frames < 200 {
 		game_fade_step(&g, 1.0 / 60)
 		frames += 1
 	}
-	check(failures, g.fade_phase == .None && g.fade == 0 && frames <= 33, "and is back in another quarter")
+	check(failures, g.fade_phase == .None && g.fade == 0 && frames <= 50, "and is back in another 0.4")
 	_, wrong := game_take_arrival(&g, .Shop)
 	door, right := game_take_arrival(&g, .Hallway)
 	_, twice := game_take_arrival(&g, .Hallway)
@@ -1210,4 +1211,19 @@ selftest_moves :: proc(failures: ^int) {
 first_player :: proc(h: ^arena.Host) -> arena.Player_View {
 	p, _ := arena.view_player(arena.host_view(h), arena.LOCAL_PLAYER)
 	return p
+}
+
+// The screen going black for a door is eased, and the doors take 0.4 s each way.
+selftest_door_fade :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	check(failures, fade_alpha(0) == 0 && fade_alpha(1) == 255 && fade_alpha(0.5) == 127, "the fade goes from clear to black and is half black half way")
+	check(failures, fade_alpha(0.25) < 64 && fade_alpha(0.75) > 191, "and eases, slow at the ends")
+	check(failures, FADE_SECONDS == 0.4, "a door's fade is 0.4 s each way")
 }

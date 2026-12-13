@@ -110,6 +110,8 @@ Commands, run from the repository root with `cargo` and `odin` on the path:
 - The balloon lab and the lab room each have a button in the top right corner that moves to the other. The sim-test scene is a third scene, opened by a button under the scene switch in the lab room, and its button in the top right corner goes back to the lab room. The arena is a fourth, opened by the last button in that column, and its button in the top right corner goes back to the lab room too. The lab starts afresh on the way back, as it does from the other scenes, and the loadout is kept.
 - The scene table is a `switch` inside a procedure, not a constant array of procedures, so nothing needs package-level initialization, which does not run on Android.
 
+The fade for a door is 0.4 s each way and `fade_alpha` eases it.
+
 ### `scene_lab.odin`
 **What it does:** The lab scene. It owns one balloon, its view, and a camera. Pressing on the balloon grabs the nearest vertex that faces the camera, and the tip counts as twice as close, so the small tied end is easy to catch with a finger. The held vertex is dragged in a plane facing the camera. Pressing anywhere else turns the camera, and the mouse wheel zooms. Physics runs in fixed steps of 1/60 s, at most three per frame. The floor is a large quad with a grid, and a soft disc under the balloon grows and fades as it rises.
 
@@ -646,16 +648,20 @@ The test of `zone_at` checks the four counters and the island, the bottle wall c
 **Decisions:**
 - A place exists only while the player is in it, as the design says, and the scene system already makes one scene at a time, so each place is a scene (`scene_place.odin`, and the lab's own) and a door is a way from one scene to the next. The doors of two places are paired by number, and a test checks that each leads to a door that leads back.
 - A door has no button. The player walks into its floor and goes through, which is how the hallway is walked on a phone with a stick and nothing else. The panels (`door_view.odin`) slide apart as the player comes near, so the door is open when they get to it.
-- The place is not hidden behind the door: the screen goes black for a quarter of a second, the place is let go and the other is made, and the screen comes back, which is the simplest thing that hides a load. A vestibule that closes and opens, with the load behind it, would look better, and is open.
+- The place is not hidden behind the door: the screen goes black for 0.4 s while the player walks on through the doorway, the place is let go and the other is made, and the screen comes back over 0.4 s, which is the simplest thing that hides a load. A vestibule that closes and opens, with the load behind it, would look better, and is open.
 - The lab's door is on the east wall at the south end, 6.2 m along, where its counters leave a way: the south counter ends 50 cm short of the east wall and the bottle wall's counter stops 3.2 m short of it. The wall is two stretches and a lintel there, and the vestibule is outside the room, five boxes past the east wall. A player can walk to the whole floor of the door but a thin band of it, since a player's middle stops 30 cm from a wall, and the zone reaches 55 cm.
-- The hallway is 36 m by 3 m and 3 m high, and the rooms 10 m by 8 m and 3.2 m high. Those are first guesses, so is where the doors are, and so is the order: the lab at the west end, the shop and the broker on the north wall and the range on the south wall. A room's door is on the wall that the hallway's door for it faces, so that walking out of the hallway and into a room is going the same way.
+- The hallway is 36 m by 6 m and 4.2 m high, and the rooms 10 m by 8 m and 3.2 m high. The hallway was 3 m wide and 3 m high until the owner said it was way too small, and is doubled in width and 1.2 m higher on a guess, since he gave no size. Those are first guesses, so is where the doors are, and so is the order: the lab at the west end, the shop and the broker on the north wall and the range on the south wall. A room's door is on the wall that the hallway's door for it faces, so that walking out of the hallway and into a room is going the same way.
 - The shop, the range and the broker are empty rooms with the names of the design's list, so that the building has rooms. What is in them, if anything, is the owner's to say.
 - A door in a wall of a place that has more than one on it, as the hallway's north wall has, is cut with the openings sorted along the wall, whatever order they are listed in.
 
 **Tests:** `building_test.odin`.
 
+**Doors that move.** A `Door_Anim` is how far a door is open, from 0 to 1, and where it is going. `door_anim_step` sets where it is going from how far the player is, with 3 m to open and 4 m to shut and the way it was going between them, and moves it at `DOOR_SPEED`, so a door takes half a second whatever the player does. `door_anim_start` makes a door that is open for a player who is within 3 m when they arrive. `door_ease` is the smooth ramp for the leaves and for the fade. `door_walk_through` is where a player is after walking on through a door, along the way it goes, drawn toward the middle of the doorway, and stopping in the middle of the vestibule. The back of each vestibule is lit dimly in the color of the place the door goes to.
+
 ### `building_test.odin`
 **What it does:** Tests `building.odin`. Every door leads to a door that leads back and not to its own place. The doors, the sizes of the hallway and the rooms, and the walls the rooms' doors are on, are the ones written down. Every door fits in its wall with 30 cm to the corner and no two crowd each other, and a lintel and a sign fit in the lowest place. Each place has a name and a color of its own. Each door is in its wall and faces into the place, and the middle of each is where it should be, in absolute numbers. The floor of a door is the width of the opening less a margin, for doors on the north, south and west walls and the lab's on the east. Only a player in that floor goes through the door, and walking down the middle of the hallway goes through none. A player comes out of a door in front of it facing away from its wall, and a door that is not there puts them in the middle. For every door of every place the arrival is free, is not in the floor of a door and would not go straight back, and a player can walk from it to the door. A door is open near and shut far, at absolute distances, half open at 2.5 m, 0.15625 at 3 m and 0.84375 at 2 m, and opens only more as the player comes nearer. Every place is built with walls and doorways: the wall is open across each opening and shut on each side of it and over it, with a sign over it in the color of where it goes. The walls of a place are where the player stops, a layout that says nothing is the lab's room, and the lab is the same room with a door in its east wall in two stretches and a lintel. The doors on a wall are cut whatever order they are listed in.
+
+The tests of the doors that move check the numbers, that a door starts open for a player within 3 m and shut for one beyond, that it takes half a second whatever the player does and moves no differently for one who walks to and fro, that it goes on the way it was going between 3 and 4 m, that a step does not overshoot, and the ease. The walk through a door goes the way each door goes, in the hallway and the lab, stops in the middle of the vestibule, is drawn toward the middle line without crossing it, and does not move with no step. The back of every vestibule is lit in a quarter of the color of its place.
 
 ### `hang_test.odin`
 **What it does:** Tests the carrying of the rack and the cabinet, in package `carry`. They are items that the bag and the bar take and the dispenser wall does not; the crosshair is on each where it hangs and not too far; the rack is picked up and put on the north wall, turned by the wall, with the turn button doing nothing; each reason it cannot hang where the crosshair is (too far, on no wall, a station, the shelves, a vessel under the rack); that a vessel under the cabinet does not matter and a tall station may not stand under it; put back, stowed in the bar and taken out, and in the bag when its place is taken; the bottle wall, where a wall thing may not hang over a dispenser (even when the copy still says that it is ok) and a dispenser may not hang under one, and a wall thing that cannot go back because a dispenser took its mounts goes to the bag; the hooks where the rack hangs now and none where it did or while it is carried; and the cabinet used where it hangs.
@@ -919,6 +925,8 @@ The room holds a `First_Aid` and a `Scale`, and `room_reset` clears both. They a
 
 **The bar:** The six slots of the bar are buttons 10 to 15 of the room, and `room_bar_update` follows a finger that lands on a slot with a station in it. If it lifts without leaving the slot, that is a tap, and the station is carried on the crosshair as from the bag. If it leaves the slot, the station is dragged out and the copy follows the finger (`follow`): it is aimed along the ray through the finger, with the field of view and the shape of the screen, and a circle is drawn at the finger. When the finger lifts, the copy is put down where it was last if it can stand there and the finger was not over the bar, and goes back to its slot otherwise. While a station is carried on the crosshair, a press on a slot puts it in the bar. The grab, rotate and cancel buttons work with another finger while one drags. Opening the bag drops a press on the bar.
 
+The lab keeps the state of its door and walks the player on through it while the screen goes black, as the other places do.
+
 ### `scene_place.odin`
 **What it does:** The scene of a place of the building that is not the lab: the hallway and the shop, the range and the broker. It is made when the player comes into the place and let go when they go out, and while the player is in it there is nothing else in the world. `place_load` builds the place with `build_place` as one mesh, puts the player at the door they came through (`game_take_arrival`) or at the first door if they were not sent, and makes the controls. `place_update` walks the player with the same controls as the lab, a stick to walk and a drag to look, or W, A, S and D on a computer, and when they are in the floor of a door takes them through it (`game_go_door`). It stands still while the screen is going black. `place_draw` draws the mesh and the panels of the doors, `place_draw_ui` the name of the place at the top left and where the nearest door goes, and `place_unload` lets the mesh go.
 
@@ -926,8 +934,12 @@ The room holds a `First_Aid` and a `Scale`, and `room_reset` clears both. They a
 - The rooms say "nothing here yet" in the corner. They have no controls but the stick and the drag, and no way to jump, or to do anything.
 - It is one scene for four places, with a load procedure for each, because a scene's load takes no argument.
 
+**Doors.** The scene keeps the state of its doors, moves them every frame, and keeps which door the player walked into. While the screen goes black the player walks on through that door, and nothing else is done.
+
 ### `door_view.odin`
-**What it does:** Draws the doors of a place. `doors_draw` draws the two panels of each as flat boxes, which fill the opening when the door is shut and slide apart into the thickness of the wall on either side as `door_openness` says, so that an open door has nothing in it. `door_nearest` finds the door that a player is nearest, if one is within the distance it opens at, and `draw_door_hint` says where it goes at the top of the screen (`to the shop`).
+**What it does:** Draws the doors of a place. `doors_draw` draws the two panels of each as flat boxes, which fill the opening when the door is shut and slide apart into the thickness of the wall on either side as the state of the door says, so that an open door has nothing in it. `door_nearest` finds the door that a player is nearest, if one is within the distance it opens at, and `draw_door_hint` says where it goes at the top of the screen (`to the shop`).
+
+**Moving doors.** `Door_Anims` is how far open each door of a place is, kept by the scene: made by `doors_anim_start` when the player comes to a place and moved on each frame by `doors_anim_step`. Each leaf is a slab, a plate let into it that is a little thicker so that no two faces share a plane, a handle at the middle, and a line of the color of the place beyond on the edge where the two meet, which slides with the leaf.
 
 ### `scene_bench.odin`
 **What it does:** The sim-test scene. It times the liquid simulation on the device itself at five particle counts, six substeps a frame so the screen keeps moving, and shows for each count the grid nodes used and the cost. When it finishes it fits a straight line through the smallest and largest count to get the cost of one particle and the fixed cost of the grid, and shows what that allows for a 125 ml splash at 1, 2, and 3 cm cells. A tap runs it again, and the button in the top right corner goes back to the lab room.
@@ -1083,6 +1095,8 @@ A sixth check, `selftest_book`, puts the book's close button, its three bar butt
 A seventh check, `selftest_stock`, puts the close button and the 18 slots of the bag and the bar on six screen shapes and checks that all are on the screen, inside the panel, at least 44 pixels across and none lies on another or on a button. Then it drags dispensers within the bag and checks that an empty slot takes one, that a slot that holds another does not and nothing is swapped, that letting go on its own slot or away from every slot changes nothing, that a locked bag gives nothing and a locked bar takes nothing, that the wall is left as it was with its taps, and the taps: a tap on a dispenser or a station of the bag asks for it to be carried and moves nothing, a drag to another slot is not a tap, a tap with the hands full or after letting go over no slot carries nothing, and a release with no drag is not a tap. The bar has its own checks: a station and a dispenser are taken into it from the bag, a tap on a station or a dispenser of the bar asks for it to be carried and does nothing with full hands, a drag along it is a change, a drag out of it into the bag moves and does not carry, the slot under a point is found and the gap and the space over the bar are no slot, the screen has a slot for every slot of the two containers, the slots of the bar lie on no button of the lab on the six shapes, and a slot is at least 44 pixels across even on a screen 360 high.
 
 **The jetpack and the dash.** `selftest_moves` runs a match through the local host: a held jetpack lifts the player and burns a third of the tank in a second and the tank fills again on the floor, and a dash asked for in a frame with no tick goes out with the next tick, once, 2.4 m to the right, the wait runs, and 80 ticks later the dash is ready and was not sent again. The layout check includes the dash button and the fuel bar.
+
+`selftest_door_fade` checks the fade goes from clear to black, is half at the middle, eases, and lasts 0.4 s.
 
 ### `main.odin`
 **What it does:** Entry point, argument handling, and the frame loop. Each frame it updates the current scene, renders the scene into an off-screen texture, copies that through the heat shader, and then draws the scene's overlay. `--scene hall`, `shop`, `range` and `broker` start in a place of the building. The black of a door is drawn over everything, after the scene's own screen, and the fade is stepped each frame. The memory of the lab is let go at the end.
@@ -1452,6 +1466,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `main.odin`
 - Raylib's `TakeScreenshot` prepends the working directory to the path it is given, so absolute paths fail. The flag documentation says the path is relative to the working directory.
 - `--scene hall`, `shop`, `range` and `broker` are new. The memory of the lab is freed when the game ends, and not only when the lab is made again.
+- The black over the screen for a door uses `fade_alpha`.
 
 ### `tv_ffi.odin`
 - ABI version 3 added the buttons byte to the input encoder, which changes the call, so the selftest and the local host were changed with the header.
@@ -1661,9 +1676,11 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The first draft of the test of the lab's door took the middle of the floor of the door, 11.725 m, which a player cannot reach, since their middle stops at 11.7. It tests the part that can be reached.
 - `apparatus_test.odin`'s test that every box is in the room failed, because the vestibule behind the lab's door is outside it. It allows those five boxes and no others.
 - The sizes of the hallway and the rooms, where the doors are, and the quarter second of the fade are first guesses.
+- The stateless `door_openness` and its two distances were taken out for the state that moves, because a door that is worked out from where the player stands twitches when they stand near the edge of it. The mirrored `across` in `door_walk_through` cannot be told apart from the right one: its sign cancels, since the position is built from the same vector. All of 23 other deliberate changes were caught.
 
 ### `building_test.odin`
 - Written with `building.odin`.
+- The numbers of the hallway, its doors, its door zones, its arrivals and its walls are for 6 m wide.
 
 ### `hang_test.odin`
 - Written with the carrying of the rack and the cabinet in `blueprint.odin`.
@@ -1759,16 +1776,20 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The rotate button is bright only when the carried copy can be turned.
 - The lab is let go and made again when the player goes out of its door and comes back, so what is on its counters had to be kept: it was not before, when leaving the lab and coming back to it put every vessel back where it started. It is kept only for a trip through a door. The headless run poured 77 ml of ethanol into the first vessel, went out of the door and round the building and back, and the vessel had its 327 ml, 47 props were back, and nothing was held. What the stock and the loadout hold is in their files, as before.
 - What is not kept is what is not data: the thread of liquid in the air, the puddles, the effects, and what the hands were doing, so a vessel in the hands is put down at the door. The state of the stations' mixtures, and of the filler and the oven, are kept.
+- The lab door shows moving leaves and the walk through. Not seen on a phone.
 
 ### `scene.odin`
 - The scenes have four more, the table has them, and the game has the arrival, the fade and the memory of the lab. Checked with 10 deliberate changes to the fade and the arrival and the mapping of places to scenes, by building the client with its selftest each time: all were caught. The loading of each scene's own procedures is not covered by the selftest, which cannot call them: that the shop's scene loads the shop is only checked by the headless run.
+- The fade was a quarter of a second each way and linear.
 
 ### `scene_place.odin`
 - New, and not seen on a phone. Run headless with a copy of the client that walked itself from door to door (the copy was thrown away and is not in the delivery): it went from the lab into the hallway, the hallway into the shop, back into the hallway and into the lab, and the places printed where the player came out of each door, which was the first door of the hallway at the west end facing east, 1.3 m in front of the shop's door facing north, and at the shop's door on the hallway's north wall facing south. The screen was black as each place loaded. The look of the hallway and the rooms, the door panels sliding, the glowing line down the floor and the signs, the black of the fade, and what any of it costs on the A13 have not been seen.
 - The rooms say "nothing here yet", and the hallway "hallway", at the top left in the size of the health text of the arena. That is a guess.
+- The player no longer stands still while the screen goes black. It has run headless: the door was open on arrival, the player went from 1.5 m in front of the west door to 0.4 m into its wall in the 0.4 s, and the scene was switched.
 
 ### `door_view.odin`
 - New, and not seen on a phone. The panels are drawn as flat boxes in the middle of the thickness of the wall, so that open they are inside it, which the headless run could not show.
+- The doors keep their state, and the leaves have a plate, a handle and a line. Neither has been seen on a phone. `door_nearest` finds a door within 3 m, where it was 3.5.
 
 ### `lab.vs`
 - The shader now reads the model matrix. The room is drawn with an identity matrix, so its look does not change. The normal is moved with `vec4(normal, 0.0)` and not `mat3(matModel)`, because GLSL ES 1.00 may not accept a matrix built from a matrix.
@@ -1812,6 +1833,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `selftest_burst_class` has three more lines (the size of `TvHarm`, that the harm of every compound is one the world takes, and that a status that does not exist is refused), and the selftest has 168 ok lines. Its state hash is a different number than before, 0xa436b9691395534c, because the world hashes the statuses and the part of a hit point on every player now. The throws of the selftest that check damage first had none, and a direct hit took none off: they carry the plain harm.
 - `selftest_building` is new: 11 lines, so the selftest has 179 ok lines. Its state hash is as it was.
 - `selftest_moves` is new: 13 lines, which with the 179 before make 192. The state hash changed with the jetpack and dash, to 0x593c7037ba8e3229, because the fuel, the wait for the dash and the upward speed are in it.
+- `selftest_door_fade` is new: 3 lines, which with the 192 before make 195. Two older lines of the door test, that the screen is black in a quarter of a second and back in another quarter, now say 0.4: 24 to 25 frames to black and no more than 50 in all.
 
 ### `softbody_bench.odin`
 - None recorded yet.

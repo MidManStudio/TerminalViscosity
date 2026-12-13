@@ -70,7 +70,13 @@ Fade_Phase :: enum {
 	In, // coming back
 }
 
-FADE_SECONDS :: f32(0.25) // each way
+FADE_SECONDS :: f32(0.4) // each way
+
+// How black the screen is for a `fade` from 0 to 1, from 0 to 255 for the black that is drawn over it: eased, so that it
+// goes black and comes back gently.
+fade_alpha :: proc(fade: f32) -> u8 {
+	return u8(lab.door_ease(fade) * 255)
+}
 
 // What the lab keeps while the player is out of it, which is what is on the counters and in the stations. The rest of
 // the lab is the stock and the loadout, which are saved in files, and the world, which is made again.

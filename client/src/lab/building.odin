@@ -36,8 +36,10 @@ DOOR_HEIGHT :: f32(2.4)
 DOOR_DEPTH :: f32(1.2) // the dark vestibule behind a door, which is what an open door shows
 DOOR_ZONE_DEPTH :: f32(0.55) // how close to its wall the middle of the player has to be to go through a door
 DOOR_ZONE_MARGIN :: f32(0.1) // and how far from the sides of the opening
-DOOR_OPEN_NEAR :: f32(1.5) // a door is open when the player is this near, and shut when they are DOOR_OPEN_FAR away
-DOOR_OPEN_FAR :: f32(3.5)
+DOOR_OPEN_AT :: f32(3.0) // a door starts to open when the middle of the player comes nearer than this
+DOOR_CLOSE_AT :: f32(4.0) // and starts to shut when it goes farther, so a player at the edge does not set it flapping
+DOOR_SPEED :: f32(2.0) // the share of its travel that a door moves in a second, so it takes half a second to open
+DOOR_WALK_MS :: f32(2.4) // how fast the player walks on through a door while the screen goes black, metres a second
 DOOR_ARRIVE_DISTANCE :: f32(1.3) // how far in front of its door the player comes out of it
 DOOR_WALL_THICK :: f32(0.5)
 
@@ -71,8 +73,8 @@ place_shape :: proc(p: Place) -> Shape {
 	case .Hallway:
 		return {
 			half_w = 18,
-			half_d = 1.5,
-			height = 3.0,
+			half_d = 3,
+			height = 4.2,
 			doors = {0 = {.West, 0, .Lab, 0}, 1 = {.North, -8, .Shop, 0}, 2 = {.South, 0, .Range, 0}, 3 = {.North, 8, .Broker, 0}},
 			door_count = 4,
 		}
@@ -184,11 +186,54 @@ door_distance :: proc(s: Shape, d: Door, x, z: f32) -> f32 {
 	return math.sqrt((x - c.x) * (x - c.x) + (z - c.y) * (z - c.y))
 }
 
-// How open a door is for a player at (x, z), from 0 shut to 1 open: open within `DOOR_OPEN_NEAR` and shut past
-// `DOOR_OPEN_FAR`, and smooth in between. It is worked out from where the player is and keeps no state.
-door_openness :: proc(s: Shape, d: Door, x, z: f32) -> f32 {
-	t := clamp((DOOR_OPEN_FAR - door_distance(s, d, x, z)) / (DOOR_OPEN_FAR - DOOR_OPEN_NEAR), 0, 1)
-	return t * t * (3 - 2 * t)
+// A door that moves. `open` is how far it has gone from 0 shut to 1 open, and `want` is where it is going: it starts to
+// open when the player comes nearer than DOOR_OPEN_AT and to shut when they go farther than DOOR_CLOSE_AT, and between
+// the two it goes on as it was. It moves at DOOR_SPEED whatever the player does, which is what keeps it from
+// twitching when they walk about near it, and what the old way, worked out from where they stood, did not.
+Door_Anim :: struct {
+	open: f32,
+	want: bool,
+}
+
+// The door of a player who has just come to a place: open if they are within DOOR_OPEN_AT, shut if not, and not moving.
+door_anim_start :: proc(distance: f32) -> Door_Anim {
+	near := distance < DOOR_OPEN_AT
+	return {open = near ? 1 : 0, want = near}
+}
+
+// Moves a door on by `dt` seconds for a player `distance` metres from the middle of it.
+door_anim_step :: proc(a: ^Door_Anim, distance, dt: f32) {
+	if distance < DOOR_OPEN_AT {
+		a.want = true
+	} else if distance > DOOR_CLOSE_AT {
+		a.want = false
+	}
+	step := DOOR_SPEED * dt
+	if a.want {
+		a.open = min(a.open + step, 1)
+	} else {
+		a.open = max(a.open - step, 0)
+	}
+}
+
+// Eases a number from 0 to 1 so that it starts and ends slowly: how far the leaves of a door are apart, and how black the
+// screen is.
+door_ease :: proc(t: f32) -> f32 {
+	c := clamp(t, 0, 1)
+	return c * c * (3 - 2 * c)
+}
+
+// Where a player at (x, z) is after walking `step` metres on through door `d`: along the way the door goes and toward the
+// line down the middle of the doorway, and no farther than the middle of the vestibule behind the wall.
+door_walk_through :: proc(s: Shape, d: Door, x, z, step: f32) -> (nx, nz: f32) {
+	c := door_center(s, d)
+	out := side_inward(d.side) * -1
+	across := [2]f32{-out.y, out.x}
+	past := (x - c.x) * out.x + (z - c.y) * out.y // how far through the plane of the wall, negative before it
+	side := (x - c.x) * across.x + (z - c.y) * across.y // how far off the line down the middle of the doorway
+	past = min(past + step, DOOR_WALL_THICK + DOOR_DEPTH * 0.5)
+	side -= clamp(side, -step * 0.6, step * 0.6)
+	return c.x + out.x * past + across.x * side, c.y + out.y * past + across.y * side
 }
 
 // Where a player comes out of door `i` of a place and which way they face: `DOOR_ARRIVE_DISTANCE` in front of the
@@ -299,7 +344,9 @@ add_doorway :: proc(l: ^Layout, s: Shape, d: Door) {
 	start := thick
 	add_box(l, at(c, out, 0, -0.02, start + deep * 0.5), size(out, DOOR_WIDTH, 0.04, deep), COLOR_DOOR_DARK)
 	add_box(l, at(c, out, 0, DOOR_HEIGHT + 0.02, start + deep * 0.5), size(out, DOOR_WIDTH, 0.04, deep), COLOR_DOOR_DARK)
-	add_box(l, at(c, out, 0, DOOR_HEIGHT * 0.5, start + deep + 0.02), size(out, DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.04), COLOR_DOOR_DARK)
+	// The back of it is lit in the color of the place the door goes to, dimly, so that an open door is not a black hole.
+	beyond := [4]u8{glow.r / 4, glow.g / 4, glow.b / 4, 255}
+	add_box(l, at(c, out, 0, DOOR_HEIGHT * 0.5, start + deep + 0.02), size(out, DOOR_WIDTH + 0.08, DOOR_HEIGHT, 0.04), beyond, 0.5)
 	for sgn in ([2]f32{-1, 1}) {
 		add_box(l, at(c, out, sgn * (half + 0.02), DOOR_HEIGHT * 0.5, start + deep * 0.5), size(out, 0.04, DOOR_HEIGHT, deep), COLOR_DOOR_DARK)
 	}

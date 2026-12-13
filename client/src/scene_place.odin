@@ -20,6 +20,8 @@ Place_State :: struct {
 	player:   lab.Player,
 	mesh:     Lab_Mesh,
 	controls: Controls,
+	doors:    Door_Anims, // how far open each door is
+	through:  int, // the door the player has walked into and is going through, or -1
 }
 
 hallway_load :: proc(game: ^Game) -> rawptr {
@@ -43,12 +45,14 @@ broker_load :: proc(game: ^Game) -> rawptr {
 place_load :: proc(game: ^Game, p: lab.Place) -> rawptr {
 	ps := new(Place_State)
 	ps.place = p
+	ps.through = -1
 	lab.build_place(&ps.layout, p)
 	lab.player_init(&ps.player, &ps.layout)
 	if door, ok := game_take_arrival(game, p); ok {
 		x, z, yaw := lab.door_arrival(p, door)
 		ps.player.x, ps.player.z, ps.player.yaw = x, z, yaw
 	}
+	ps.doors = doors_anim_start(p, ps.player.x, ps.player.z)
 	shader, ok := load_lab_shader()
 	lab_mesh_init(&ps.mesh, &ps.layout, shader, ok)
 	pointers: Pointers
@@ -60,8 +64,14 @@ place_load :: proc(game: ^Game, p: lab.Place) -> rawptr {
 
 place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	ps := cast(^Place_State)state
+	doors_anim_step(&ps.doors, ps.place, ps.player.x, ps.player.z, dt)
 	if game_door_busy(game) {
-		return // on the way through a door
+		// On the way through a door: the player walks on through it while the screen goes black, and does nothing else.
+		if ps.through >= 0 {
+			shape := lab.place_shape(ps.place)
+			ps.player.x, ps.player.z = lab.door_walk_through(shape, shape.doors[ps.through], ps.player.x, ps.player.z, lab.DOOR_WALK_MS * dt)
+		}
+		return
 	}
 	w, h := f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())
 	pointers: Pointers
@@ -91,6 +101,7 @@ place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	shape := lab.place_shape(ps.place)
 	if i, hit := lab.door_hit(shape, ps.player.x, ps.player.z); hit {
 		d := shape.doors[i]
+		ps.through = i
 		game_go_door(game, d.to, d.arrives)
 	}
 }
@@ -109,7 +120,7 @@ place_draw :: proc(game: ^Game, state: rawptr) {
 	}
 	rl.BeginMode3D(camera)
 	lab_mesh_draw(&ps.mesh, camera.position)
-	doors_draw(ps.place, p.x, p.z)
+	doors_draw(ps.place, &ps.doors)
 	rl.EndMode3D()
 }
 
