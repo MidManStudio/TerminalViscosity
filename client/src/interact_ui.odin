@@ -232,8 +232,18 @@ draw_pour_button :: proc(w, h: f32, label: cstring, ready: bool, held: bool) {
 	draw_button(pour_button(w, h), label, fill, edge, ink)
 }
 
-// The health bar, at the top in the middle, green when full and red when low.
-draw_health :: proc(w, h: f32, hp: f32) {
+// How green the screen is for a poison of strength `poison`: not at all for none, and a clear tint for the least,
+// stronger as the poison is.
+poison_wash :: proc(poison: f32) -> f32 {
+	if poison <= 0 {
+		return 0
+	}
+	return 0.35 + 0.65 * clamp(poison, 0, 1)
+}
+
+// The health bar, at the top in the middle, green when full and red when low, and the word "poisoned" under it
+// while a poison is in the player.
+draw_health :: proc(w, h: f32, hp: f32, poison: f32) {
 	bar_w := w * 0.22
 	bar_h := max(f32(10), h * 0.02)
 	x := w * 0.5 - bar_w * 0.5
@@ -243,6 +253,9 @@ draw_health :: proc(w, h: f32, hp: f32) {
 	rl.DrawRectangleRounded({x - 3, y - 3, bar_w + 6, bar_h + 6}, 0.5, 6, {10, 18, 26, 200})
 	if share > 0 {
 		rl.DrawRectangleRounded({x, y, bar_w * share, bar_h}, 0.5, 6, fill)
+	}
+	if poison > 0 {
+		draw_text_centered("poisoned", i32(w * 0.5), i32(y + bar_h) + 10, i32(max(f32(14), h * 0.028)), {120, 230, 110, 255})
 	}
 }
 

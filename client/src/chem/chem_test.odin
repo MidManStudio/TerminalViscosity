@@ -56,3 +56,31 @@ the_worst_blast_at_arms_length_hurts_a_lot_but_does_not_kill :: proc(t: ^testing
 	spatter := damage_of(0.45, 0.8)
 	testing.expectf(t, spatter > 0 && spatter < 10, "a spatter does %v at 0.8 m", spatter)
 }
+
+@(test)
+a_spatter_and_a_blast_reach_the_radius_of_their_kind_and_hurt_by_the_share_that_reaches :: proc(t: ^testing.T) {
+	// Pinned in absolute numbers: the radii are 1.5 m for a spatter, and from 2 m to 4 m for a blast by its power.
+	testing.expect(t, abs(blast_radius(0.6) - 2) < 1e-4, "a blast just over the limit reaches 2 m")
+	testing.expect(t, abs(blast_radius(0.8) - 3) < 1e-4, "half way up it reaches 3 m")
+	testing.expect(t, abs(blast_radius(1) - 4) < 1e-4, "the strongest reaches 4 m")
+	testing.expect(t, abs(spatter_damage(0.45, 0) - 10) < 1e-4, "a spatter half way up does 10 at point blank")
+	testing.expect(t, abs(spatter_damage(0.45, 0.75) - 5) < 1e-4, "and half of that half way out")
+	testing.expect_value(t, spatter_damage(0.45, 1.5), f32(0))
+	testing.expect(t, abs(blast_damage(0.6, 1) - 15) < 1e-4, "the least blast does 30 at point blank, half of it at 1 m of 2")
+	testing.expect(t, abs(blast_damage(1, 1) - 75) < 1e-4, "the strongest does 100, three quarters of it at 1 m of 4")
+	testing.expect_value(t, blast_damage(0.6, 2), f32(0))
+}
+
+@(test)
+exposure_is_how_much_of_a_reaction_reaches_and_falls_in_a_straight_line_to_the_radius :: proc(t: ^testing.T) {
+	testing.expect(t, abs(exposure_of(0.45, 0) - 1) < 1e-4, "all of a spatter at point blank")
+	testing.expect(t, abs(exposure_of(0.45, 0.75) - 0.5) < 1e-4, "half of it half way out")
+	testing.expect_value(t, exposure_of(0.45, 1.5), f32(0))
+	testing.expect(t, abs(exposure_of(0.6, 0) - 1) < 1e-4, "all of a blast at point blank")
+	testing.expect(t, abs(exposure_of(0.6, 1) - 0.5) < 1e-4, "half of the least blast at 1 m")
+	testing.expect(t, abs(exposure_of(1, 1) - 0.75) < 1e-4, "three quarters of the strongest at 1 m")
+	testing.expect_value(t, exposure_of(0.6, 2), f32(0))
+	testing.expect_value(t, exposure_of(1, 4), f32(0))
+	testing.expect_value(t, exposure_of(0.29, 0), f32(0)) // a calm mix reaches nobody, even point blank
+	testing.expect_value(t, exposure_of(0, 0), f32(0))
+}

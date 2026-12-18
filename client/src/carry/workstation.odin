@@ -31,6 +31,12 @@ felt_damage :: proc(placed: ^lab.Placed, r: Mix_Result) -> f32 {
 	return r.damage * shield_factor(placed, r.at)
 }
 
+// The poison the player takes from a reaction, once the hood is counted: the hood holds back the same share of it as of
+// the damage.
+felt_poison :: proc(placed: ^lab.Placed, r: Mix_Result) -> f32 {
+	return r.poison * shield_factor(placed, r.at)
+}
+
 // How open a reaction was, from 0 for shut in to 1 for in the open, for how big the
 // blast looks.
 openness :: proc(placed: ^lab.Placed, r: Mix_Result) -> f32 {

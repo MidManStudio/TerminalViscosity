@@ -325,6 +325,21 @@ the_hood_shields_what_is_inside_it :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_hood_holds_back_a_poison_as_it_holds_back_damage :: proc(t: ^testing.T) {
+	p := lab.default_placed()
+	hood, _ := lab.placed_find(&p, .Hood)
+	h := lab.world_plate(hood)
+	inside := Vec3{(h.min_x + h.max_x) * 0.5, lab.COUNTER_HEIGHT + 0.1, (h.min_z + h.max_z) * 0.5}
+	r := Mix_Result {
+		poison = 0.8,
+		at     = inside,
+	}
+	testing.expect(t, abs(felt_poison(&p, r) - 0.16) < 1e-4, "a fifth of 0.8 gets out")
+	r.at = {0, 1.2, 0}
+	testing.expect_value(t, felt_poison(&p, r), f32(0.8))
+}
+
+@(test)
 a_blast_in_the_hood_hurts_less_than_the_same_blast_outside :: proc(t: ^testing.T) {
 	l, p, props := make_scene()
 	defer free_scene(l, p, props)

@@ -25,8 +25,9 @@ Mix_Kind :: enum {
 // or 0. `volatility` is how violent the worst thing that happened was, from 0 to 1, which is
 // what the effects and the damage are worked out from. `heat` is the temperature of the
 // container afterwards, in degrees. `damage` is what the player is to take, before anything
-// that shields them, and `at` is where it happened, the middle of the container. `steps`
-// says what ran, for the book and the readouts.
+// that shields them, `poison` is how strong a poison they are to take, from 0 to 1, in the same way,
+// and `at` is where it happened, the middle of the container. `steps` says what ran, for the book and
+// the readouts.
 Mix_Result :: struct {
 	kind:       Mix_Kind,
 	a, b:       u16,
@@ -34,6 +35,7 @@ Mix_Result :: struct {
 	volatility: f32,
 	heat:       f32,
 	damage:     f32,
+	poison:     f32,
 	at:         Vec3,
 	steps:      chemistry.Settled,
 }
@@ -80,6 +82,19 @@ event_volatility :: proc(e: chemistry.Event, unsafe: f32) -> f32 {
 	return 0
 }
 
+// How strong a poison a mixture is, from 0 to 1: the powers of the statuses of its harm that hurt the body, burning,
+// corroding and choking, added up. Drowsy hurts nothing, so it does not count. Which statuses count is a first guess.
+poison_of :: proc(harm: chemistry.Harm) -> f32 {
+	power := f32(0)
+	for i in 0 ..< harm.count {
+		#partial switch harm.statuses[i].status {
+		case .Burning, .Corroding, .Choking:
+			power += harm.statuses[i].power
+		}
+	}
+	return min(power, 1)
+}
+
 // Lets a mixture react, after something was poured in or its temperature moved, and says what
 // happened as the old kinds of result. A reaction that runs quietly is `.Mixed`. A splash, fumes
 // or fire is a spatter, which throws out a share of the liquid and stings. A burst is a blast,
@@ -110,7 +125,9 @@ react :: proc(m: ^chemistry.Mixture, middle, eye: Vec3, station: chemistry.Stati
 		result.volatility = max(result.volatility, event_volatility(done.steps[i].event, m.unsafe))
 	}
 	d := middle - eye
-	result.damage = chem.damage_of(result.volatility, sqrt_f32(dot(d, d)))
+	distance := sqrt_f32(dot(d, d))
+	result.damage = chem.damage_of(result.volatility, distance)
+	result.poison = poison_of(chemistry.harm_of(m)) * chem.exposure_of(result.volatility, distance)
 	switch chem.hazard_of(result.volatility) {
 	case .Calm:
 	case .Spatter:

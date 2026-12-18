@@ -120,7 +120,8 @@ The owner's plan for it is locked in `docs/DESIGN.md`, and a format for the page
 ### Lab equipment added (see `equipment.odin` and `gear.odin` in `client/docs/client.md`)
 
 - **Vial racks.** Four, with twelve holes each, and 24 empty vials start in them. A vial is a small vessel that holds about 33 ml. It is drawn into a free hole within 3 cm when it is let go of. Whether vials should be able to hold more than one compound, and whether they are for carrying samples or for storing, is open.
-- **First aid cabinet.** Back to full health at once, then it rests for 30 seconds. The numbers are guesses, and whether the cabinet is to give less, or cost something, is open.
+- **First aid cabinet.** Back to full health at once and any poison out, then it rests for 30 seconds. It is the only thing that heals in the lab. The numbers are guesses, and whether the cabinet is to give less, or cost something, is open.
+- **Open: lab danger.** The owner said nothing heals by itself in the lab and that toxic stuff slowly kills the player until they heal up by hand. He gave no numbers, and these are guesses: a full poison takes 2 hit points a second; poisons add up to a full one; none wears off; burning, corroding and choking count and drowsy does not; only a spatter or a blast poisons, by the share that reaches the player and with the hood holding back four fifths; the cabinet is the cure. A player who is poisoned while the cabinet rests can die before it is ready, which may be right or may not. A spill on the floor and the fumes of the oven poison nobody yet, and nothing ticks while the player is out through a door.
 - **Scale.** Reads the glass and the contents in grams, with a tare. Every compound weighs a gram a millilitre until the compound table has a density.
 - **Shelves.** Two shelves of forty bottles in the colours of the compounds in turn, with pale labels without writing. Whether a shelf bottle is ever to be taken, or to say what it holds, is open.
 - **Not built:** the graduated cylinder and the dropper, the fridge, the waste bucket and the whiteboard that were suggested.
@@ -149,7 +150,7 @@ The owner's plan for it is locked in `docs/DESIGN.md`, and a format for the page
 - **Open: the speed of liquid.** Pours, taps, the spout of the oven, and its run go 1, 2, 4, or 8 times faster by a button, and a faster speed makes each drop stand for more liquid. The setting is not saved. It belongs in the settings screen that is still to be built.
 - **Open: what a filled balloon becomes.** It cannot be taken off the clamp yet. That needs the loadout rack, and the tie that gives it its knot.
 - **Open: the look of a blast.** Particles, a ring, a flash of light on the room, a knock to the view, and a wobble of the picture, scaled by the power of the blast and smaller in the hood. Sizes, counts, and timings are first guesses, and none of it has been seen on a phone. Scorch marks, per-liquid looks, and sound are not done.
-- **Open: the numbers of a bad mix.** The reaction matrix, how much a blast and a spatter hurt, how fast health comes back, and the reset of the lab when the player is knocked out are first guesses to tune by playing.
+- **Open: the numbers of a bad mix.** The reaction matrix, how much a blast and a spatter hurt, how fast a poison drains, and the reset of the lab when the player is knocked out are first guesses to tune by playing.
 
 ### Local data
 

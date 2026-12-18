@@ -81,10 +81,11 @@ fade_alpha :: proc(fade: f32) -> u8 {
 // What the lab keeps while the player is out of it, which is what is on the counters and in the stations. The rest of
 // the lab is the stock and the loadout, which are saved in files, and the world, which is made again.
 Lab_Memory :: struct {
-	props:  carry.Props,
-	filler: carry.Filler,
-	oven:   carry.Oven,
-	health: carry.Health,
+	props:     carry.Props,
+	filler:    carry.Filler,
+	oven:      carry.Oven,
+	health:    carry.Health,
+	first_aid: carry.First_Aid,
 }
 
 // The five calls a scene answers. `draw` renders into game.target, which the

@@ -524,6 +524,39 @@ the_grab_button_uses_the_cabinet_only_aimed_at_with_empty_hands_and_ready :: pro
 	testing.expect(t, !first_aid_use_ready(&fa, &props, &h), "not hurt")
 }
 
+@(test)
+the_cabinet_takes_a_poison_out_even_at_full_health_and_a_poisoned_player_waits_for_it_like_any_other :: proc(t: ^testing.T) {
+	h: Health
+	health_init(&h)
+	fa: First_Aid
+	health_poison(&h, 0.7)
+	testing.expect(t, first_aid_ready(&fa, &h), "poisoned at full health is enough to need it")
+	health_hurt(&h, 20)
+	testing.expect(t, first_aid_use(&fa, &h), "used")
+	testing.expect_value(t, h.poison, f32(0))
+	testing.expect_value(t, h.hp, HEALTH_MAX)
+	testing.expect_value(t, fa.cooldown, f32(30))
+	// Poisoned again straight away: it has to rest, and the poison stays in.
+	health_poison(&h, 0.5)
+	testing.expect(t, !first_aid_ready(&fa, &h), "resting")
+	testing.expect(t, !first_aid_use(&fa, &h), "so nothing happens")
+	testing.expect(t, near(h.poison, 0.5), "and the poison is still in")
+	first_aid_update(&fa, 31)
+	testing.expect(t, first_aid_ready(&fa, &h), "ready again")
+	testing.expect(t, first_aid_use(&fa, &h), "used again at full health, for the poison")
+	testing.expect_value(t, h.poison, f32(0))
+	testing.expect_value(t, fa.cooldown, f32(30)) // and it rests again
+	first_aid_update(&fa, 31)
+	testing.expect(t, !first_aid_ready(&fa, &h), "healthy and clean: nothing to heal")
+
+	// The grab button is ready for a poisoned player at full health, aimed at with empty hands.
+	props: Props
+	props_init(&props)
+	fa.aimed = true
+	health_poison(&h, 0.2)
+	testing.expect(t, first_aid_use_ready(&fa, &props, &h), "ready for a poison alone")
+}
+
 // ---------------------------------------------------------------- weights and shelves
 
 @(test)

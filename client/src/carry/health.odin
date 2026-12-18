@@ -8,16 +8,17 @@ package carry
 import "core:math"
 
 HEALTH_MAX :: f32(100)
-REGEN_DELAY :: f32(4) // seconds without a hit before health comes back
-REGEN_RATE :: f32(8) // health a second once it does
+POISON_RATE :: f32(2) // hit points a second that a full poison takes off, so a full one kills in 50 s. A first guess.
 FLASH_FADE :: f32(3) // how fast the red flash dies away, per second
 
-// The player's health, for what the lab can do to them. `flash` is how red the
-// screen is, from 0 to 1, and is only for drawing.
+// The player's health, for what the lab can do to them. Nothing in the lab heals by itself: health
+// comes back only at the first aid cabinet. `poison` is how strong a poison is in them, from 0 to 1, which
+// drains health until the cabinet takes it out. `flash` is how red the screen is, from 0 to 1, and is only
+// for drawing.
 Health :: struct {
-	hp:         f32,
-	since_hurt: f32,
-	flash:      f32,
+	hp:     f32,
+	poison: f32,
+	flash:  f32,
 }
 
 health_init :: proc(h: ^Health) {
@@ -31,16 +32,18 @@ health_hurt :: proc(h: ^Health, damage: f32) {
 		return
 	}
 	h.hp = max(h.hp - damage, 0)
-	h.since_hurt = 0
 	h.flash = clamp(damage / 40, 0.35, 1)
 }
 
+// A poison of strength `power`, from 0 to 1, gets into the player. A second one adds to the first, to at most 1,
+// and nothing wears it off.
+health_poison :: proc(h: ^Health, power: f32) {
+	h.poison = min(h.poison + max(power, 0), 1)
+}
+
 health_update :: proc(h: ^Health, dt: f32) {
-	h.since_hurt += dt
 	h.flash *= math.exp(-FLASH_FADE * dt)
-	if h.since_hurt > REGEN_DELAY && h.hp > 0 {
-		h.hp = min(h.hp + REGEN_RATE * dt, HEALTH_MAX)
-	}
+	h.hp = max(h.hp - POISON_RATE * h.poison * dt, 0)
 }
 
 health_dead :: proc(h: ^Health) -> bool {

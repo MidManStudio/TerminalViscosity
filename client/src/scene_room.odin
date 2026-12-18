@@ -149,6 +149,7 @@ room_react :: proc(room: ^Room, r: carry.Mix_Result) {
 		}
 	}
 	carry.health_hurt(&room.health, carry.felt_damage(&room.props.placed, r))
+	carry.health_poison(&room.health, carry.felt_poison(&room.props.placed, r))
 }
 
 // What went wrong in a reaction, in words, from the first step of it that had an event: a splash, fumes,
@@ -532,7 +533,7 @@ room_load :: proc(game: ^Game) -> rawptr {
 	carry.filler_init(&room.filler)
 	carry.oven_init(&room.oven)
 	if arrived && memory != nil {
-		room.health, room.filler, room.oven = memory.health, memory.filler, memory.oven
+		room.health, room.filler, room.oven, room.first_aid = memory.health, memory.filler, memory.oven, memory.first_aid
 	}
 	free(game.lab_memory) // used, or from a visit that was not through a door, which is no use
 	game.lab_memory = nil
@@ -571,7 +572,7 @@ room_unload :: proc(game: ^Game, state: rawptr) {
 	// Out through a door, the lab is let go, and what is on its counters is kept for when the player is back.
 	if game.arrival.valid && game.arrival.place != .Lab {
 		game.lab_memory = new(Lab_Memory)
-		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, health = room.health}
+		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, health = room.health, first_aid = room.first_aid}
 		game.lab_memory.props.held = -1 // a vessel in the hands is put down at the door
 	}
 	free(room.paint)
@@ -893,8 +894,9 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		case carry.loadout_hands_full(&game.loadout):
 			room_toast(room, "hands full: hang the balloon on a hook, clamp it at the paint station, or burn it")
 		case carry.first_aid_use_ready(&room.first_aid, &room.props, &room.health):
+			poisoned := room.health.poison > 0
 			carry.first_aid_use(&room.first_aid, &room.health)
-			room_toast(room, "patched up, back to full health")
+			room_toast(room, poisoned ? "patched up, the poison is out" : "patched up, back to full health")
 		case carry.scale_zero_ready(&room.scale, &room.props):
 			carry.scale_zero(&room.scale, &room.props)
 			room_toast(room, "scale zeroed")
@@ -1040,6 +1042,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	draw_crosshair(w, h, state)
 	draw_flash(w, h, {255, 240, 200, 200}, room.blast_flash)
 	draw_flash(w, h, {200, 20, 20, 120}, room.health.flash)
+	draw_flash(w, h, {50, 200, 70, 45}, poison_wash(room.health.poison))
 	if focus := carry.focus(&room.props); focus != -1 {
 		target: ^carry.Prop
 		if room.pour_target != -1 {
@@ -1068,7 +1071,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_spot_readout(w, h, &game.loadout, lines)
 	}
 	draw_carrying(w, h, game.loadout.hand)
-	draw_health(w, h, room.health.hp)
+	draw_health(w, h, room.health.hp, room.health.poison)
 	draw_toast(w, h, cstring(raw_data(room.toast[:])), room.toast_timer)
 	action := carry.balloon_action(&game.loadout, &room.filler, &room.props)
 	switch {

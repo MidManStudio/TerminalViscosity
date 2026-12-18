@@ -469,30 +469,93 @@ removing_a_prop_keeps_the_other_indices_right :: proc(t: ^testing.T) {
 }
 
 @(test)
-health_drops_comes_back_and_ends_at_zero :: proc(t: ^testing.T) {
+health_drops_and_stays_down_and_ends_at_zero :: proc(t: ^testing.T) {
 	h: Health
 	health_init(&h)
 	testing.expect_value(t, h.hp, HEALTH_MAX)
+	testing.expect_value(t, h.poison, f32(0))
 	health_hurt(&h, 30)
 	testing.expect_value(t, h.hp, 70)
 	testing.expect(t, h.flash >= 0.35)
-	for _ in 0 ..< 60 { // a second: no recovery yet, but the flash fades
+	for _ in 0 ..< 60 { // a second: the flash fades
 		health_update(&h, 1.0 / 60)
 	}
 	testing.expect_value(t, h.hp, 70)
 	testing.expect(t, h.flash < 0.2)
-	for _ in 0 ..< 60 * 10 { // then it comes back
+	for _ in 0 ..< 60 * 60 { // a whole minute, and nothing comes back by itself
 		health_update(&h, 1.0 / 60)
 	}
-	testing.expect_value(t, h.hp, HEALTH_MAX)
-	health_hurt(&h, 0)
-	testing.expect_value(t, h.hp, HEALTH_MAX)
+	testing.expect_value(t, h.hp, 70)
+	flash := h.flash
+	health_hurt(&h, 0) // no damage is no hit: no change, and no flash
+	health_hurt(&h, -10) // and a negative one does not heal
+	testing.expect_value(t, h.hp, 70)
+	testing.expect_value(t, h.flash, flash)
 	testing.expect(t, !health_dead(&h))
 	health_hurt(&h, 500)
 	testing.expect_value(t, h.hp, 0)
 	testing.expect(t, health_dead(&h))
-	health_update(&h, 10) // the dead do not heal
+	health_update(&h, 10) // the dead stay at zero
 	testing.expect_value(t, h.hp, 0)
+}
+
+@(test)
+a_poison_drains_health_slowly_for_as_long_as_it_lasts_and_nothing_wears_it_off :: proc(t: ^testing.T) {
+	h: Health
+	health_init(&h)
+	health_poison(&h, 1)
+	testing.expect_value(t, h.poison, f32(1))
+	testing.expect_value(t, h.hp, HEALTH_MAX) // taking it in does no harm at once
+	testing.expect_value(t, h.flash, f32(0)) // and is not a hit
+	for _ in 0 ..< 60 * 10 {
+		health_update(&h, 1.0 / 60)
+	}
+	testing.expect(t, near(h.hp, 80, 0.2), "a full poison takes 2 a second: 80 left after 10 s")
+	for _ in 0 ..< 60 * 30 {
+		health_update(&h, 1.0 / 60)
+	}
+	testing.expect(t, near(h.hp, 20, 0.5), "and 20 left after 40 s")
+	testing.expect_value(t, h.poison, f32(1)) // still in them
+	testing.expect(t, !health_dead(&h))
+	for _ in 0 ..< 60 * 20 {
+		health_update(&h, 1.0 / 60)
+	}
+	testing.expect_value(t, h.hp, 0)
+	testing.expect(t, health_dead(&h))
+
+	half: Health
+	health_init(&half)
+	health_poison(&half, 0.5)
+	for _ in 0 ..< 60 * 10 {
+		health_update(&half, 1.0 / 60)
+	}
+	testing.expect(t, near(half.hp, 90, 0.2), "half a poison takes half as much")
+}
+
+@(test)
+poisons_add_up_to_one_and_a_negative_or_empty_one_changes_nothing :: proc(t: ^testing.T) {
+	h: Health
+	health_init(&h)
+	health_poison(&h, 0.4)
+	testing.expect(t, near(h.poison, 0.4), "the first")
+	health_poison(&h, 0.4)
+	testing.expect(t, near(h.poison, 0.8), "a second adds to it")
+	health_poison(&h, -0.5)
+	health_poison(&h, 0)
+	testing.expect(t, near(h.poison, 0.8), "nothing takes it away")
+	health_poison(&h, 0.4)
+	testing.expect_value(t, h.poison, f32(1)) // to at most one
+}
+
+@(test)
+a_poison_never_takes_health_below_zero :: proc(t: ^testing.T) {
+	h: Health
+	health_init(&h)
+	h.hp = 1
+	health_poison(&h, 1)
+	health_update(&h, 10)
+	testing.expect_value(t, h.hp, 0)
+	testing.expect(t, health_dead(&h))
 }
 
 // ---- tipped vessels ----
@@ -802,6 +865,74 @@ a_spatter_hurts_more_the_closer_the_player_is :: proc(t: ^testing.T) {
 	testing.expect_value(t, near_hit.kind, Mix_Kind.Spatter)
 	testing.expect_value(t, far_hit.kind, Mix_Kind.Spatter)
 	testing.expectf(t, near_hit.damage > far_hit.damage && far_hit.damage > 0, "close %v, far %v", near_hit.damage, far_hit.damage)
+}
+
+@(test)
+how_poisonous_a_liquid_is_comes_from_the_statuses_that_hurt_the_body :: proc(t: ^testing.T) {
+	harm: chemistry.Harm
+	testing.expect_value(t, poison_of(harm), f32(0))
+	harm.count = 1
+	for each in ([]struct {
+			status: chemistry.Status,
+			power:  f32,
+		}{{.Corroding, 0.3}, {.Choking, 0.4}, {.Burning, 0.5}}) {
+		harm.statuses[0] = {each.status, each.power, 4}
+		testing.expect(t, near(poison_of(harm), each.power), "corroding, choking and burning count")
+	}
+	harm.statuses[0] = {.Drowsy, 0.6, 6}
+	testing.expect_value(t, poison_of(harm), f32(0)) // drowsy hurts nothing
+	harm.statuses[0] = {.Corroding, 0.3, 4}
+	harm.statuses[1] = {.Choking, 0.4, 4}
+	testing.expect(t, near(poison_of(harm), 0.3), "a status past the count is not in use")
+	harm.count = 2
+	testing.expect(t, near(poison_of(harm), 0.7), "two add up")
+	harm.statuses[0] = {.Drowsy, 0.6, 6}
+	testing.expect(t, near(poison_of(harm), 0.4), "and a drowsy one in front hides nothing behind it")
+	harm.statuses[0] = {.Burning, 0.9, 4}
+	testing.expect_value(t, poison_of(harm), f32(1)) // to at most one
+}
+
+@(test)
+a_real_mixture_is_as_poisonous_as_the_pages_of_its_compounds_say :: proc(t: ^testing.T) {
+	m: chemistry.Mixture
+	fill_with(&m, id(.Sulfuric_Acid), 100)
+	testing.expect(t, near(poison_of(chemistry.harm_of(&m)), 0.6), "sulfuric acid corrodes at 0.6")
+	fill_with(&m, id(.Chlorine), 100)
+	testing.expect(t, near(poison_of(chemistry.harm_of(&m)), 0.8), "chlorine chokes at 0.8")
+	fill_with(&m, id(.Ethanol), 100)
+	testing.expect_value(t, poison_of(chemistry.harm_of(&m)), f32(0)) // no status
+	fill_with(&m, id(.Diethyl_Ether), 100)
+	testing.expect_value(t, poison_of(chemistry.harm_of(&m)), f32(0)) // only drowsy
+	fill_with(&m, id(.Water), 100)
+	testing.expect_value(t, poison_of(chemistry.harm_of(&m)), f32(0))
+}
+
+@(test)
+a_spatter_of_acid_poisons_more_the_closer_the_player_is_and_a_quiet_mix_poisons_nobody :: proc(t: ^testing.T) {
+	l, p, props := make_scene()
+	defer free_scene(l, p, props)
+	props_init(props)
+	props_add(props, l, .Bottle, 0, 0.35, u16(chemistry.Id.Sulfuric_Acid), 100)
+	props_add(props, l, .Bottle, 0, 0.9, u16(chemistry.Id.Sulfuric_Acid), 100)
+	near_eye, far_eye := Vec3{0, 1.2, 0.35 + 0.3}, Vec3{0, 1.2, 0.9 + 0.8}
+	near_hit := apply_droplet(props, 0, u16(chemistry.Id.Water), 900, near_eye)
+	far_hit := apply_droplet(props, 1, u16(chemistry.Id.Water), 900, far_eye)
+	testing.expect_value(t, near_hit.kind, Mix_Kind.Spatter)
+	testing.expect_value(t, far_hit.kind, Mix_Kind.Spatter)
+	testing.expectf(t, near_hit.poison > far_hit.poison && far_hit.poison > 0, "close %v, far %v", near_hit.poison, far_hit.poison)
+	testing.expect(t, near_hit.poison <= 1 && near_hit.poison > 0.05, "a close spatter of acid is a real poison, and not past one")
+	// The poison is what the liquid is, by how much of the spatter reached the player.
+	for i in 0 ..< 2 {
+		hit, eye := i == 0 ? near_hit : far_hit, i == 0 ? near_eye : far_eye
+		expected := poison_of(chemistry.harm_of(&props.items[i].mix)) * chem.exposure_of(hit.volatility, length(hit.at - eye))
+		testing.expectf(t, near(hit.poison, expected, 1e-5), "poison %v, expected %v", hit.poison, expected)
+	}
+
+	props_init(props)
+	props_add(props, l, .Bottle, 0, 0.35, u16(chemistry.Id.Water), 450)
+	quiet := apply_droplet(props, 0, u16(chemistry.Id.Sulfuric_Acid), 50, {0, 1.6, 1.2})
+	testing.expect_value(t, quiet.kind, Mix_Kind.Mixed)
+	testing.expect_value(t, quiet.poison, f32(0))
 }
 
 @(test)

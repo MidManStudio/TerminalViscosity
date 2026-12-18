@@ -41,22 +41,39 @@ blast_power :: proc(volatility: f32) -> f32 {
 // How much a blast hurts someone `distance` metres from it, falling in a
 // straight line from the most at point blank to nothing at the edge.
 blast_damage :: proc(volatility: f32, distance: f32) -> f32 {
-	power := blast_power(volatility)
-	most := BLAST_DAMAGE_MIN + (BLAST_DAMAGE_MAX - BLAST_DAMAGE_MIN) * power
-	radius := BLAST_RADIUS_MIN + (BLAST_RADIUS_MAX - BLAST_RADIUS_MIN) * power
-	if distance >= radius {
-		return 0
-	}
-	return most * (1 - max(distance, 0) / radius)
+	most := BLAST_DAMAGE_MIN + (BLAST_DAMAGE_MAX - BLAST_DAMAGE_MIN) * blast_power(volatility)
+	return most * falloff(distance, blast_radius(volatility))
+}
+
+// How far a blast reaches, in metres: 2 for one just over the limit and 4 for the strongest.
+blast_radius :: proc(volatility: f32) -> f32 {
+	return BLAST_RADIUS_MIN + (BLAST_RADIUS_MAX - BLAST_RADIUS_MIN) * blast_power(volatility)
+}
+
+// How much of a reaction reaches someone `distance` metres from it, which is never below 0: all of it at point
+// blank, falling in a straight line to nothing at `radius` and beyond.
+falloff :: proc(distance: f32, radius: f32) -> f32 {
+	return max(1 - distance / radius, 0)
 }
 
 spatter_damage :: proc(volatility: f32, distance: f32) -> f32 {
-	if distance >= SPATTER_RADIUS {
-		return 0
-	}
 	t := clamp((volatility - SPATTER_AT) / (BLAST_AT - SPATTER_AT), 0, 1)
 	most := SPATTER_DAMAGE_MIN + (SPATTER_DAMAGE_MAX - SPATTER_DAMAGE_MIN) * t
-	return most * (1 - max(distance, 0) / SPATTER_RADIUS)
+	return most * falloff(distance, SPATTER_RADIUS)
+}
+
+// How much of a reaction's liquid reaches someone `distance` metres from it, from 0 to 1: the same reach as its
+// damage, with a calm mix reaching nobody.
+exposure_of :: proc(volatility: f32, distance: f32) -> f32 {
+	switch hazard_of(volatility) {
+	case .Calm:
+		return 0
+	case .Spatter:
+		return falloff(distance, SPATTER_RADIUS)
+	case .Blast:
+		return falloff(distance, blast_radius(volatility))
+	}
+	return 0
 }
 
 // The damage of whatever a reaction does, at a distance. A calm mix does none.
