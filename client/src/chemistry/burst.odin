@@ -271,11 +271,13 @@ Throw_Status :: struct {
 Throw_Harm :: struct {
 	damage:       u8,
 	volatility_q: u8,
+	death:        u8, // how it kills, a `Death` as a number: 0 none in particular, 1 soaked, 2 melted, 3 burned, 4 blown, 5 suffocated
 	statuses:     [MAX_STATUSES]Throw_Status,
 }
 
-// The harm of a balloon of water, which is a practice balloon and a bot's balloon: 20 hit points and nothing else.
-PLAIN_HARM :: Throw_Harm{damage = 20}
+// The harm of a balloon of water, which is a practice balloon and a bot's balloon: 20 hit points, a soaking for a death,
+// and nothing else.
+PLAIN_HARM :: Throw_Harm{damage = 20, death = u8(Death.Soaked)}
 
 // What a balloon of this mixture does to a player, from the harm of its compounds (`harm_of`) and its volatility.
 throw_harm_of :: proc(m: ^Mixture) -> Throw_Harm {
@@ -283,6 +285,7 @@ throw_harm_of :: proc(m: ^Mixture) -> Throw_Harm {
 	out := Throw_Harm {
 		damage       = u8(clamp(harm.damage + 0.5, 0, 255)),
 		volatility_q = u8(clamp(mix_volatility(m) * 255 + 0.5, 0, 255)),
+		death        = u8(harm.death),
 	}
 	for k in 0 ..< harm.count { // `harm_of` holds at most `MAX_STATUSES`
 		hit := harm.statuses[k]

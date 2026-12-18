@@ -26,6 +26,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 
 `PROTOCOL_VERSION` is 7, for the three bytes a player has in a snapshot and the new button bits. The full snapshot of 8 players and 40 balloons is 1127 bytes, under the 1200 of `MAX_PAYLOAD_BYTES`.
 
+`PROTOCOL_VERSION` is 8, for the death in the harm and the player. A full snapshot of 8 players and 40 balloons is 1135 bytes, under the 1200 of `MAX_PAYLOAD_BYTES`.
+
 ### `codec.rs`
 **What it does:** `Writer` appends little-endian values, including one signed byte. `Reader` reads them with bounds checks. `DecodeError` and `EncodeError` describe failures.
 
@@ -55,6 +57,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 
 **The jetpack and the dash.** The `buttons` byte of an input has more bits: `BUTTON_JET` (2, the jetpack is held) and four dash bits, `BUTTON_DASH_FORWARD`, `BUTTON_DASH_BACK`, `BUTTON_DASH_LEFT` and `BUTTON_DASH_RIGHT` (4, 8, 16 and 32). A dash is one event and the client holds its bit for a single tick. A player in a snapshot has three more bytes: `moves` (`MOVE_JETTING` 1 and `MOVE_DASHING` 2, anything else is refused), `fuel_q` (0 empty to 255 full) and `dash_q` (the wait for the next dash, 255 just dashed down to 0 ready). `PLAYER_STATE_BYTES` is 20, and a full snapshot is 1127 bytes.
 
+**How a player is knocked out.** `DEATH_NONE` to `DEATH_SUFFOCATED` are the six ways, `DEATH_KINDS` is 6. A `Harm` has `death`, how a balloon kills the player whose last hit points it takes, written after the volatility, and a player in a snapshot has `death`, how they were knocked out, the last byte of the player and `DEATH_NONE` while standing. A death that is not one of the six is refused in both. `PLAYER_STATE_BYTES` is 21 and a full snapshot is 1135 bytes.
+
 ### `art.rs`
 **What it does:** `ArtCanvas`, a 256 by 256 canvas with a 16-colour palette, and its codec.
 
@@ -73,6 +77,8 @@ All numbers are little-endian. Positions travel as fixed-point millimetres and v
 The hit points of every player in a snapshot round trip, along with the rest of the player state.
 
 The jetpack and dash tests check that a snapshot carries the moves, the fuel and the wait for the dash in that order after the statuses and refuses move bits that mean nothing, that the six button bits and two move bits are one bit each with none shared, and that an input command carries every button bit it is given.
+
+The death tests check that each of the six ways is carried in a harm and any other is refused, that the ways are numbered 0 to 5, and that a snapshot carries how a player was knocked out as its last byte and refuses a way that does not exist. The test of the bytes of a throw has the death in it, and the places of the bytes after it moved by one.
 
 ### `art_tests.rs`
 **What it does:** Round trips for blank, noisy, and hand-drawn canvases, the raw-size upper bound, malformed RLE input, and pseudo-random input that must never panic.
@@ -95,9 +101,16 @@ The jetpack and dash tests check that a snapshot carries the moves, the fuel and
 - Checked with 25 deliberate changes to the burst class in `wire.rs`, `world.rs` and `lib.rs` of `tv_ffi`, one at a time, running every test of the workspace each time: all were caught. A first run of 27 left two alive, because the conditions they changed were redundant: the kind being under 15 when it is in the range of its state, and hashing the state when the kind says it. Both conditions were taken out and the run was done again from the start.
 - Version 6 was written for the damage and statuses of balloons. The test of a throw with five chambers, `bad_tags_and_counts_are_rejected`, builds its bytes by hand and had to change a second time: it takes a valid throw now and sets the count, so that it does not have to be rewritten for the next field.
 - Protocol 7: a player in a snapshot has `moves`, `fuel_q` and `dash_q`, and the button bits of the jetpack and the dash are new. The test helper that builds a player computed `255 - i * 7` and overflowed for the 40 players of the oversized-snapshot test, which a first run caught. It now wraps.
+- Protocol 8: `Harm.death` and `PlayerState.death`. The tests that pin byte places, the count of chambers and the kinds of the two statuses, moved one place on.
 
 ### `art.rs`
 - None recorded yet.
+
+### `lib.rs`
+- `PROTOCOL_VERSION` 8 and the snapshot size in the comment: 7 + 8 * 21 + 40 * 24 = 1135.
+
+### `wire_tests.rs`
+- Three tests are new, see above, and the helper that builds a player has a death.
 
 ### `lib.rs`
 - `PROTOCOL_VERSION` 7 and the new snapshot size in the comment of `MAX_BALLOONS_PER_SNAPSHOT`: 7 + 8 * 20 + 40 * 24 = 1127.

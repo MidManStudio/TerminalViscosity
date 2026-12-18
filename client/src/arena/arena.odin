@@ -42,6 +42,7 @@ Player_View :: struct {
 	yaw: f32,
 	hp:  u8, // hit points left, 0 when knocked out
 	statuses: u8, // the statuses on the player, one bit each, burning first
+	death: u8, // how a knocked-out player was knocked out, as a Death in `chemistry` counts it, 0 for none and for a player who is up
 	moves: u8, // what the jetpack and the legs are doing, one bit each: MOVE_JETTING and MOVE_DASHING
 	fuel: f32, // the jetpack's fuel from 0 (empty) to 1 (full)
 	dash_wait: f32, // how much of the wait before the next dash is left, from 0 (ready) to 1 (just dashed)

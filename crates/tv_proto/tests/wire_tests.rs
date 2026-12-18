@@ -11,8 +11,9 @@ use tv_proto::wire::{
 use tv_proto::{
     q_to_yaw, status_bit, yaw_to_q, BurstClass, DecodeError, Harm, StatusHit, BURST_KINDS,
     BURST_KIND_FIRST, BURST_STATES, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD, BUTTON_DASH_LEFT,
-    BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_CHAMBERS,
-    MAX_PAYLOAD_BYTES, MAX_PLAYERS, MOVE_DASHING, MOVE_JETTING,
+    BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, DEATH_BLOWN, DEATH_BURNED, DEATH_KINDS,
+    DEATH_MELTED, DEATH_NONE, DEATH_SOAKED, DEATH_SUFFOCATED, MAX_BALLOONS_PER_SNAPSHOT,
+    MAX_CHAMBERS, MAX_PAYLOAD_BYTES, MAX_PLAYERS, MOVE_DASHING, MOVE_JETTING,
 };
 
 fn recipe(n: usize) -> Recipe {
@@ -47,6 +48,7 @@ fn player(i: u8) -> PlayerState {
         moves: i % 4,
         fuel_q: i.wrapping_mul(31),
         dash_q: 255u8.wrapping_sub(i.wrapping_mul(7)),
+        death: i % 6,
     }
 }
 
@@ -266,11 +268,11 @@ fn bad_tags_and_counts_are_rejected() {
     assert!(Command::decode(&throw).is_ok());
     // zero chambers
     let mut none = throw.clone();
-    none[12] = 0;
+    none[13] = 0;
     assert!(Command::decode(&none).is_err());
     // five chambers
     let mut five = throw.clone();
-    five[12] = 5;
+    five[13] = 5;
     assert!(matches!(
         Command::decode(&five),
         Err(DecodeError::TooMany { .. })
@@ -409,6 +411,7 @@ fn what_a_balloon_does_goes_with_the_throw_after_what_it_becomes() {
     let harm = Harm {
         damage: 45,
         volatility_q: 204,
+        death: 3,
         statuses: [
             StatusHit {
                 kind: 4,
@@ -432,10 +435,10 @@ fn what_a_balloon_does_goes_with_the_throw_after_what_it_becomes() {
     };
     let bytes = cmd.encode();
     assert_eq!(Command::decode(&bytes), Ok(cmd));
-    // The tag, the slot, the state and the kind, then the damage, the volatility and the two statuses.
+    // The tag, the slot, the state and the kind, then the damage, the volatility, how it kills and the two statuses.
     assert_eq!(
-        &bytes[..12],
-        &[0x10, 1, 1, 6, 45, 204, 4, 153, 60, 1, 77, 30]
+        &bytes[..13],
+        &[0x10, 1, 1, 6, 45, 204, 3, 4, 153, 60, 1, 77, 30]
     );
     assert_eq!(Harm::PLAIN.damage, 20);
     assert!(Harm::PLAIN.is_valid());
@@ -452,8 +455,8 @@ fn a_status_that_does_not_exist_is_refused_in_either_place() {
         power: 1,
     }
     .encode();
-    // The kinds of the two places are the 7th and the 10th byte.
-    for at in [6usize, 9] {
+    // The kinds of the two places are the 8th and the 11th byte.
+    for at in [7usize, 10] {
         for kind in [4u8, 5, 6, 200, 255] {
             let mut bytes = good.clone();
             bytes[at] = kind;
@@ -463,7 +466,7 @@ fn a_status_that_does_not_exist_is_refused_in_either_place() {
             } else {
                 assert_eq!(
                     got,
-                    Err(DecodeError::BadValue("status kind")),
+                    Err(DecodeError::BadValue("status kind or death")),
                     "kind {kind} at {at}"
                 );
             }
@@ -495,7 +498,7 @@ fn a_snapshot_carries_the_statuses_and_refuses_bits_that_are_no_status() {
     assert_eq!(Snapshot::decode(&bytes), Ok(snap.clone()));
     // The header is 7 bytes, and then id, position, heading and hit points, and the statuses.
     assert_eq!(bytes[7 + 16], 0b1010);
-    assert_eq!(PLAYER_STATE_BYTES, 20);
+    assert_eq!(PLAYER_STATE_BYTES, 21);
     for bits in 0..=255u8 {
         let mut bad = bytes.clone();
         bad[7 + 16] = bits;
@@ -570,5 +573,73 @@ fn an_input_command_carries_every_button_bit_it_is_given() {
         let bytes = cmd.encode();
         assert_eq!(*bytes.last().unwrap(), buttons);
         assert_eq!(Command::decode(&bytes), Ok(cmd));
+    }
+}
+
+#[test]
+fn a_way_of_killing_that_does_not_exist_is_refused_and_each_that_does_is_carried() {
+    let good = Command::Throw {
+        slot: 0,
+        burst: BurstClass::PLAIN,
+        harm: Harm::PLAIN,
+        recipe: recipe(1),
+        dir: [0, 1, 0],
+        power: 1,
+    }
+    .encode();
+    // How it kills is the 7th byte, after the tag, the slot, the state, the kind, the damage and the volatility.
+    for death in 0..=255u8 {
+        let mut bytes = good.clone();
+        bytes[6] = death;
+        let got = Command::decode(&bytes);
+        if death < DEATH_KINDS {
+            let Ok(Command::Throw { harm, .. }) = got else {
+                panic!("death {death} should be carried");
+            };
+            assert_eq!(harm.death, death);
+        } else {
+            assert_eq!(got, Err(DecodeError::BadValue("status kind or death")));
+        }
+    }
+}
+
+#[test]
+fn the_ways_of_dying_are_numbered_from_none_to_suffocated() {
+    assert_eq!(
+        [
+            DEATH_NONE,
+            DEATH_SOAKED,
+            DEATH_MELTED,
+            DEATH_BURNED,
+            DEATH_BLOWN,
+            DEATH_SUFFOCATED
+        ],
+        [0, 1, 2, 3, 4, 5]
+    );
+    assert_eq!(DEATH_KINDS, 6);
+}
+
+#[test]
+fn a_snapshot_carries_how_a_player_was_knocked_out_and_refuses_a_way_that_is_not_one() {
+    let mut p = player(2);
+    p.hp = 0;
+    p.death = DEATH_MELTED;
+    let snap = Snapshot {
+        tick: 1,
+        players: vec![p],
+        balloons: vec![],
+    };
+    let bytes = snap.encode().unwrap();
+    assert_eq!(Snapshot::decode(&bytes), Ok(snap.clone()));
+    // The way is the last byte of the player, after the wait for the dash.
+    assert_eq!(bytes[7 + 20], DEATH_MELTED);
+    for death in 0..=255u8 {
+        let mut bad = bytes.clone();
+        bad[7 + 20] = death;
+        assert_eq!(
+            Snapshot::decode(&bad).is_ok(),
+            death < DEATH_KINDS,
+            "death {death}"
+        );
     }
 }

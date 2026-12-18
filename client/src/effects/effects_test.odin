@@ -289,6 +289,24 @@ exhaust_throws_a_short_flame_down_and_now_and_then_a_spark :: proc(t: ^testing.T
 }
 
 @(test)
+flame_rises_from_a_burning_body_and_is_short_and_never_shrinks_to_nothing :: proc(t: ^testing.T) {
+	e := fresh()
+	defer free(e)
+	for _ in 0 ..< 100 {
+		flame(e, {2, 0.25, 3})
+	}
+	testing.expect_value(t, count_of(e, .Fire), 100)
+	testing.expect_value(t, count_of(e, .Spark), 0)
+	for i in 0 ..< e.count {
+		p := e.particles[i]
+		testing.expect(t, p.vel.y > 0.7 && p.vel.y < 1.7, "it rises")
+		testing.expect(t, p.life >= 0.35 && p.life <= 0.7, "for half a second or so")
+		testing.expect(t, p.size - p.grow * p.life > 0, "and does not shrink to nothing")
+		testing.expect(t, abs(p.pos.x - 2) <= 0.15 && abs(p.pos.z - 3) <= 0.15, "from where the body is")
+	}
+}
+
+@(test)
 rumble_only_raises_the_shake :: proc(t: ^testing.T) {
 	e := fresh()
 	defer free(e)

@@ -29,16 +29,24 @@ DASH_BUTTON :: JUMP_BUTTON + 1 // only on the screen while the stick has been ou
 RELOAD_BUTTON :: DASH_BUTTON + 1 // fills the basket again
 ARENA_SPLASH_SCALE :: f32(4) // bursts are drawn this many times the lab's size, or they are specks across the sand
 ARENA_BLAST_SHOWN_VOLATILITY :: f32(0.8) // an explosion is drawn as a blast of this volatility: the world does not work one out yet
-ARENA_CLOUD_SECONDS :: f32(4) // how long a cloud of gas is drawn for, which is only how it looks: it does nothing to a player
-ARENA_CLOUD_RADIUS :: f32(1.2) // how wide it is drawn
+ARENA_CLOUD_RADIUS_MIN :: f32(0.6) // a cloud is drawn at least this wide, whatever its reach
+ARENA_PUDDLE_RADIUS :: f32(0.9) // how wide the puddle a melted body leaves is at its widest
+ARENA_PUDDLE_COLOR :: [4]u8{74, 156, 84, 255}
 ARENA_MAX_CLOUDS :: 6 // clouds at once, and past that the oldest goes
 
-// A cloud of gas that a balloon left, drawn for a few seconds as mist that keeps coming from where it burst.
+// How long a cloud of gas stays, in seconds, which is as long as the world keeps it and puts its statuses on whoever is in it.
+arena_cloud_seconds :: proc() -> f32 {
+	return f32(tv_cloud_ticks()) * TICK_DT
+}
+
+// A cloud of gas that a balloon left, drawn for as long as the world keeps it, as mist that keeps coming from where it burst
+// and as wide as it reaches.
 Gas_Cloud :: struct {
-	at:    Vec3,
-	color: [3]f32,
-	age:   f32,
-	kind:  chemistry.Burst_Kind,
+	at:     Vec3,
+	color:  [3]f32,
+	age:    f32,
+	kind:   chemistry.Burst_Kind,
+	radius: f32, // how far from where it burst a player is reached by it, which is as wide as it is drawn
 }
 
 // The coliseum, walked in first person, with balloons to throw. It is a thin client: the
@@ -68,6 +76,7 @@ Arena :: struct {
 	fx_view:     Effects_View,
 	blast_flash: f32,
 	clouds:      [ARENA_MAX_CLOUDS]Gas_Cloud,
+	deaths:      [arena.MAX_PLAYERS]arena.Death_Fx, // how each player who was knocked out looks, for the seconds after
 	cloud_count: int,
 	hurt_flash:  f32, // red over the screen for a moment when the local player is hit
 	hit_marker:  f32, // a red cross round the crosshair for a moment when somebody else is hit
@@ -164,7 +173,7 @@ arena_burst :: proc(a: ^Arena, b: arena.Burst) {
 				}
 			}
 		}
-		a.clouds[at_cloud] = {at, puff, 0, b.burst.kind}
+		a.clouds[at_cloud] = {at, puff, 0, b.burst.kind, max(b.radius, ARENA_CLOUD_RADIUS_MIN)}
 		effects.vent(&a.fx, at, puff)
 	}
 }
@@ -182,18 +191,65 @@ arena_flames :: proc(a: ^Arena, view: ^arena.Match_View) {
 	}
 }
 
+// The puddles that melted bodies left: a flat green slab on the floor, as wide as the body has melted.
+arena_puddles_draw :: proc(a: ^Arena) {
+	for fx in a.deaths {
+		if !fx.active || fx.death != .Melted {
+			continue
+		}
+		if r := ARENA_PUDDLE_RADIUS * arena.death_pose(.Melted, fx.age).puddle; r > 0.02 {
+			draw_flat_box({fx.pos.x, 0.02, fx.pos.z}, {r * 2, 0.03, r * 2}, ARENA_PUDDLE_COLOR)
+		}
+	}
+}
+
+// What each death that is going on does each frame: the age, and the things that come off a body by how it died, which
+// are fire on a burning one, green bubbles from a melting one, sickly fumes from a suffocated one, and a splash or a puff
+// of dust at the start of a soaked or a blown one.
+arena_deaths_update :: proc(a: ^Arena, dt: f32) {
+	for i in 0 ..< arena.MAX_PLAYERS {
+		fx := &a.deaths[i]
+		if !fx.active {
+			continue
+		}
+		pose := arena.death_pose(fx.death, fx.age)
+		lying := fx.pos + {0, 0.25, 0}
+		switch fx.death {
+		case .Burned:
+			if pose.burning {
+				effects.flame(&a.fx, lying)
+				effects.flame(&a.fx, lying + {0, 0.3 * pose.fall, 0.5 * pose.fall})
+			}
+		case .Melted:
+			if pose.body {
+				effects.steam(&a.fx, fx.pos + {0, 1.2 * (1 - pose.melt) + 0.1, 0}, {0.55, 0.9, 0.35})
+			}
+		case .Suffocated:
+			if pose.body {
+				effects.steam(&a.fx, lying, {0.72, 0.78, 0.5})
+			}
+		case .Soaked, .Blown:
+			if fx.age < 0.2 {
+				effects.steam(&a.fx, fx.pos + {0, 0.5, 0}, fx.death == .Soaked ? [3]f32{0.8, 0.9, 1} : [3]f32{0.65, 0.6, 0.5})
+			}
+		case .None:
+		}
+		arena.death_step(fx, dt)
+	}
+}
+
 // Keeps each cloud of gas coming for its few seconds, and takes it away when they are up.
 arena_clouds_update :: proc(a: ^Arena, dt: f32) {
 	for i := 0; i < a.cloud_count; {
 		c := &a.clouds[i]
 		c.age += dt
-		if c.age >= ARENA_CLOUD_SECONDS {
+		if c.age >= arena_cloud_seconds() {
 			a.cloud_count -= 1
 			a.clouds[i] = a.clouds[a.cloud_count]
 			continue
 		}
 		for _ in 0 ..< 2 {
-			spot := c.at + Vec3{effects.range(&a.fx, -1, 1) * ARENA_CLOUD_RADIUS, effects.range(&a.fx, 0, 0.4), effects.range(&a.fx, -1, 1) * ARENA_CLOUD_RADIUS}
+			spot := c.at + Vec3{effects.range(&a.fx, -1, 1) * c.radius, effects.range(&a.fx, 0, 0.4), effects.range(&a.fx, -1, 1) * c.radius}
 			effects.steam(&a.fx, spot, c.color)
 		}
 		i += 1
@@ -347,6 +403,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	character_pool_update(&a.pool, view, arena.LOCAL_PLAYER, dt)
 
 	arena_clouds_update(a, dt)
+	arena_deaths_update(a, dt)
 	effects.step(&a.fx, dt)
 	a.blast_flash *= 1 - min(dt * 4, 1)
 	a.hurt_flash *= 1 - min(dt * 3, 1)
@@ -393,6 +450,7 @@ arena_watch_health :: proc(a: ^Arena, view: ^arena.Match_View) {
 					a.hit_marker = 1
 				}
 				if p.hp == 0 {
+					arena.death_start(&a.deaths[id], p)
 					if p.id == arena.LOCAL_PLAYER {
 						arena_toast(a, "you were knocked out")
 					} else {
@@ -434,7 +492,8 @@ arena_draw :: proc(game: ^Game, state: rawptr) {
 	if a.host != nil {
 		view := arena.host_view(&a.table)
 		arena_view_draw(&a.view, view, &a.slots, a.thrower.selected, arena.LOCAL_PLAYER, camera.position, a.thrower.cooldown <= 0, view_basis(camera.position, a.look), !arena_down(a))
-		character_pool_draw(&a.pool, view, arena.LOCAL_PLAYER, a.mesh.material)
+		character_pool_draw(&a.pool, view, arena.LOCAL_PLAYER, a.mesh.material, &a.deaths)
+		arena_puddles_draw(a)
 	}
 	forward := linalg_normalize(camera.target - camera.position)
 	cam_right := linalg_normalize(linalg_cross(forward, {0, 1, 0}))

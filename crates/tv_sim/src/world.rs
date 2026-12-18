@@ -11,12 +11,12 @@ use crate::chem::ChemBackend;
 use crate::rng::SplitMix64;
 use tv_proto::wire::{
     q_to_yaw, status_bit, BalloonState, BurstClass, Command, Event, Harm, PlayerId, PlayerState,
-    Snapshot, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY,
+    Snapshot, StatusHit, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING, STATUS_DROWSY,
 };
 use tv_proto::{
     BalloonId, Recipe, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD, BUTTON_DASH_LEFT, BUTTON_DASH_RIGHT,
-    BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH, MAX_PLAYERS, MOVE_DASHING,
-    MOVE_JETTING,
+    BUTTON_JET, BUTTON_JUMP, DEATH_BURNED, DEATH_MELTED, MAX_BALLOONS_PER_SNAPSHOT, MAX_HEALTH,
+    MAX_PLAYERS, MAX_STATUSES, MOVE_DASHING, MOVE_JETTING,
 };
 
 /// Simulation ticks per second.
@@ -77,6 +77,12 @@ pub const DASH_COOLDOWN_TICKS: u8 = 72;
 /// Ticks a knocked-out player stays down before coming back at their spawn point with
 /// full hit points: three seconds. A first guess.
 pub const RESPAWN_TICKS: u16 = 180;
+/// How long a cloud of gas stays where it burst, in ticks: 4 seconds. The client draws it for as long. A first guess.
+pub const CLOUD_TICKS: u16 = 240;
+/// Ticks from one time a cloud puts its statuses on the players inside it to the next: half a second. A first guess.
+pub const CLOUD_PERIOD_TICKS: u16 = 30;
+/// Clouds at once. A gas that bursts when there are this many takes the place of the oldest.
+pub const MAX_CLOUDS: usize = 6;
 
 // Placeholder launch rules: where a balloon leaves the hand, and how fast it goes.
 const THROW_HEIGHT_M: f32 = 1.5;
@@ -110,6 +116,18 @@ struct Balloon {
     vel: [f32; 3],
 }
 
+/// A cloud of gas that is left where a gas balloon burst. For its time it puts the statuses of the balloon on every
+/// player who is not knocked out and is inside its reach, again and again.
+#[derive(Debug, Clone, Copy)]
+struct Cloud {
+    pos: [f32; 3],
+    /// How far from `pos` a player is reached, in metres.
+    reach: f32,
+    /// Ticks left before it is gone.
+    left: u16,
+    statuses: [StatusHit; MAX_STATUSES],
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Player {
     /// Position on the floor: x, then z.
@@ -129,6 +147,8 @@ struct Player {
     hp: u8,
     /// Ticks left before a knocked-out player returns, 0 while standing.
     down: u16,
+    /// How the player was knocked out, `DEATH_NONE` to `DEATH_SUFFOCATED`. It means something only while `hp` is 0.
+    cause: u8,
     /// The statuses on the player, one place for each kind of status.
     status: [StatusState; 4],
     /// Hit points taken off by statuses that are not a whole one yet. It is not cleared when the player is knocked out:
@@ -270,6 +290,13 @@ impl Player {
         }
         if was_up && self.hp == 0 {
             self.down = RESPAWN_TICKS;
+            // Burned if the fire was the stronger of the two, melted if the acid was.
+            self.cause = if self.status_power(STATUS_BURNING) >= self.status_power(STATUS_CORRODING)
+            {
+                DEATH_BURNED
+            } else {
+                DEATH_MELTED
+            };
             self.status = [StatusState::default(); 4];
         }
     }
@@ -293,6 +320,7 @@ pub struct World<C: ChemBackend> {
     next_id: BalloonId,
     players: [Option<Player>; MAX_PLAYERS],
     balloons: Vec<Balloon>,
+    clouds: Vec<Cloud>,
     events: Vec<Event>,
     rejected: u32,
     chem: C,
@@ -332,6 +360,7 @@ impl<C: ChemBackend> World<C> {
             next_id: 0,
             players: [None; MAX_PLAYERS],
             balloons: Vec::new(),
+            clouds: Vec::new(),
             events: Vec::new(),
             rejected: 0,
             chem,
@@ -408,6 +437,7 @@ impl<C: ChemBackend> World<C> {
         }
         self.walk();
         self.integrate();
+        self.clouds_step();
         self.tick = self.tick.wrapping_add(1);
     }
 
@@ -435,6 +465,7 @@ impl<C: ChemBackend> World<C> {
                 status: [StatusState::default(); 4],
                 drain: 0.0,
                 fuel: 1.0,
+                cause: 0,
                 dash_cd: 0,
                 dash_left: 0,
                 dash_vel: [0.0; 2],
@@ -548,6 +579,7 @@ impl<C: ChemBackend> World<C> {
             events,
             chem,
             players,
+            clouds,
             ..
         } = self;
         balloons.retain_mut(|b| {
@@ -612,6 +644,7 @@ impl<C: ChemBackend> World<C> {
                 p.hp = p.hp.saturating_sub(dealt);
                 if p.hp == 0 {
                     p.down = RESPAWN_TICKS;
+                    p.cause = b.harm.death;
                     p.status = [StatusState::default(); 4];
                 } else {
                     // Whoever is in reach has the statuses put on them, at full strength.
@@ -623,6 +656,18 @@ impl<C: ChemBackend> World<C> {
                     }
                 }
             }
+            // A gas stays where it burst, and goes on putting its statuses on whoever is in it.
+            if b.burst.state == GAS_STATE {
+                if clouds.len() >= MAX_CLOUDS {
+                    clouds.remove(0);
+                }
+                clouds.push(Cloud {
+                    pos: at,
+                    reach,
+                    left: CLOUD_TICKS,
+                    statuses: b.harm.statuses,
+                });
+            }
             events.push(Event::Detonate {
                 balloon: b.id,
                 compound: dominant_compound(&b.recipe),
@@ -633,6 +678,37 @@ impl<C: ChemBackend> World<C> {
             });
             false
         });
+    }
+
+    /// Runs the clouds of gas on by a tick: every `CLOUD_PERIOD_TICKS` each puts its statuses on every player inside its
+    /// reach who is not knocked out, the thrower included, and when its time is up it is gone.
+    fn clouds_step(&mut self) {
+        let Self {
+            clouds, players, ..
+        } = self;
+        for c in clouds.iter_mut() {
+            c.left -= 1;
+            if c.left % CLOUD_PERIOD_TICKS != 0 {
+                continue;
+            }
+            for p in players.iter_mut().flatten() {
+                if p.hp == 0 || body_distance(p, c.pos) >= c.reach {
+                    continue;
+                }
+                for hit in c.statuses {
+                    if hit.kind != 0 && hit.tenths > 0 {
+                        let ticks = hit.tenths as u16 * (TICK_HZ as u16) / 10;
+                        p.add_status(hit.kind, hit.power_q, ticks);
+                    }
+                }
+            }
+        }
+        clouds.retain(|c| c.left > 0);
+    }
+
+    /// How many clouds of gas there are.
+    pub fn cloud_count(&self) -> usize {
+        self.clouds.len()
     }
 
     /// Takes the events produced since the last call.
@@ -659,6 +735,7 @@ impl<C: ChemBackend> World<C> {
                         fuel_q: (p.fuel * 255.0).round() as u8,
                         dash_q: ((p.dash_cd as u32 * 255 + DASH_COOLDOWN_TICKS as u32 - 1)
                             / DASH_COOLDOWN_TICKS as u32) as u8,
+                        death: if p.hp == 0 { p.cause } else { 0 },
                     })
                 })
                 .collect(),
@@ -695,6 +772,7 @@ impl<C: ChemBackend> World<C> {
                 h.u64(p.buttons as u64);
                 h.u64(p.hp as u64);
                 h.u64(p.down as u64);
+                h.u64(p.cause as u64);
                 for s in p.status {
                     h.u64(s.power_q as u64);
                     h.u64(s.left as u64);
@@ -710,6 +788,18 @@ impl<C: ChemBackend> World<C> {
                 h.u64(p.y.to_bits() as u64);
                 h.u64(p.pos[0].to_bits() as u64);
                 h.u64(p.pos[1].to_bits() as u64);
+            }
+        }
+        for c in &self.clouds {
+            h.u64(c.left as u64);
+            for v in c.pos {
+                h.u64(v.to_bits() as u64);
+            }
+            h.u64(c.reach.to_bits() as u64);
+            for s in c.statuses {
+                h.u64(s.kind as u64);
+                h.u64(s.power_q as u64);
+                h.u64(s.tenths as u64);
             }
         }
         for b in &self.balloons {

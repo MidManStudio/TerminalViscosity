@@ -225,10 +225,14 @@ The transform tests check `turn_xz` for each quarter and for more than four, tha
 
 **Exhaust.** `exhaust` throws a short flame down from a point, a particle a call, with a spark now and then. It is called once a frame for each burning jetpack.
 
+**Flame.** `flame` puts a flame on a burning body: a fire particle that rises and shrinks, one a call.
+
 ### `effects_test.odin`
 **What it does:** A pop of scale 1 is exactly a plain pop. A larger pop has larger drops, mist, ring, and light, that start further out and fly faster, a scale of nothing is a tenth and never negative, and a larger pop does not shake the view. A blast makes fire, sparks, smoke, drops, a ring, a light, a knock, and a wobble. A stronger blast is bigger in each of those. A blast in the hood is smaller, dimmer, and softer, but not nothing. Everything ends, and the light, knock, and wobble reach zero. The pool never overflows, and when it is full the particle nearest its end is the one replaced. Liquid falls and is gone at the floor. The same start gives the same blast. A burst balloon is in the color of its liquid. A spatter has no ring and is fainter than the weakest blast. A weaker light does not replace a stronger one until the stronger has faded. Fire cools and fades as it ages. The knock is zero when idle and never more than the shake. A ring spreads and fades. A vent makes steam that rises and throws no light, and a wisp of steam is thin and has no sparks. A rumble only raises the shake.
 
 The exhaust test checks a flame for each call, sparks for about one in three, everything thrown down, short and never shrinking to nothing, and no light and no ring.
+
+The flame test checks a fire for each call, rising, short, never shrinking to nothing, from where the body is.
 
 ### `carry.odin`
 **What it does:** Package `carry`, the things in the lab room that the player can pick up, in metres. It has no raylib dependency, so it is tested without a window. A `Prop` is a vessel standing on a counter or the floor, holding a mixture: up to eight compounds, each with an amount in millilitres and a purity, at one temperature in degrees, with the unsafe meter that reactions raise. Each frame `update` finds the prop under the crosshair, puts the held prop at a hold point in front of the eyes, and lets every other prop fall until it stands on something. `grab` takes the prop under the crosshair when the hands are empty and `release` lets go. `state_of` says whether the hands are idle, reaching, or holding, and that drives the hands, the crosshair, and the grab button. `props_remove` takes a vessel out when it breaks and keeps the held and aimed indices right, `focus` names the vessel the contents label is about, and `far_to_near` orders the props for drawing see-through glass. The view follows the player's eye, so it rises with a jump. While the pour button is down the held vessel tips over, to 137 degrees, and comes back when it is released. `update` aims every frame, even while a vessel is held, so the crosshair can pick the vessel to pour into, and `pour_target` is that vessel when it is within 1.5 m and has room.
@@ -905,6 +909,8 @@ The walking stick floats: its middle is where the finger landed, kept far enough
 
 **Tests:** `burst_test.odin`.
 
+**The death of a harm.** A `Throw_Harm` has `death`, the way the balloon kills as a number, from the compound that does the most of the damage, as `harm_of` has it. The harm of a balloon of water soaks.
+
 ### `burst_test.odin`
 **What it does:** Tests `burst.odin`. Every compound on its own at 20 degrees, 17 of them, becomes the state and kind written down for it, and the table is as long as the list of compounds. An empty balloon is a plain splash, whatever its temperature. Water turns to steam at 100 degrees and not at 99.9, hot ethanol is a gas that burns, and acetaldehyde, which boils at 20.2, blows a tenth of a degree under that and is a gas a tenth over. The boiling point and the volatility of a mixture are the shares of its compounds, and a compound can be lit at its flash point and not below it. A balloon blows when it is volatile enough, 70 parts of ether to 30 of water, and not at 50 to 50. The kind follows the harm of the mixture: the strongest status leads, how it kills decides when the status says nothing, and acid is toxic as a gas. Every status and every death gives the kind that the table says in every state, and a kind belongs to the state it is listed under, for every compound hot or cold. The names on the screen are the ones written down. The harm of each of five compounds on its own is what the pages say, to the byte, a balloon that is half acid and half water has half the damage, a mixture of three statuses sends two, an empty balloon does nothing, every status of every compound has a power and a time, and each status has its bit and its name.
 
@@ -1083,6 +1089,8 @@ ABI version 4 renames the reserved byte of `TvPlayerView` to `hp`, the hit point
 
 **ABI 7.** `TV_ABI_VERSION` is 7, with protocol 7. `TvPlayerView` is 24 bytes: `moves`, `fuel_q` and `dash_q` took the place of the old padding byte and a new pair of padding bytes. The jet and dash button bits and the two move bits are constants.
 
+**ABI 8.** `TvHarm` has `death` and `TvPlayerView` has `death`, and `tv_cloud_ticks` is bound.
+
 ### `selftest.odin`
 **What it does:** Windowless check. It compares the ABI version and struct sizes with the Rust side, plays one balloon from throw to detonation through the C ABI, decodes the snapshot and event bytes, and steps the soft-body ring. It also drops the 3D balloon, then lifts it by the tip, and checks the volume, the resting position, and the teardrop shape. Last it plays a short match through the local host: the player starts on its spawn point facing the middle, walks at walking speed, keeps the heading it is sent, throws a balloon that carries its slot, compound, and owner and flies at the speed its power gives, and sees it burst once on the sand where it was last seen, with the next balloon getting the next id. Frames that are not whole ticks move the player smoothly, and a client that is another player starts at that player's spawn and owns its balloons. A match with the stand-in bot is played for eleven seconds: the bot is a second player on its own spawn point facing the middle, it walks, jumps, and throws twice, its balloons are marked as its own and the two burst, all inside the arena, and the player who sent nothing has not moved. A jump through the local host goes up about 46 cm and comes down in about 0.6 s, with the walk going on in the air. It also checks the drawing screen on five screen shapes by projecting the balloon through the paint camera with plain matrix arithmetic: the middle of it is inside the balloon area, on the left half, the whole of it fits across the area, and from its tip to its bottom it is on the screen. It also checks that the paint camera looks along the way a moved paint station faces, from the same distance, at every turn. `selftest_wall_things` checks that the rack and the cabinet have names on the screen of the stock and that on each of the three walls the box that is aimed at is inside the room, on the room's side of the wall, at a place that `can_place` accepts. `selftest_burst_class` sends a gas of smoke through the real world and reads it back out of the burst, checks that the encoder refuses a splash with the kind of a blast, and that every compound in a balloon gets a kind of its own state. `selftest_burst_class` also checks that the harm of every compound is one the world takes and that a status that does not exist is refused, and the sizes of `TvHarm` and the player view are checked against the library's. `selftest_building` checks that every place has a scene of its own and the scenes map back, that every place can be built, and that a door takes the screen black in a quarter of a second, asks for the other place, brings the screen back and hands the arrival to the place it is for once.
 
@@ -1097,6 +1105,8 @@ A seventh check, `selftest_stock`, puts the close button and the 18 slots of the
 **The jetpack and the dash.** `selftest_moves` runs a match through the local host: a held jetpack lifts the player and burns a third of the tank in a second and the tank fills again on the floor, and a dash asked for in a frame with no tick goes out with the next tick, once, 2.4 m to the right, the wait runs, and 80 ticks later the dash is ready and was not sent again. The layout check includes the dash button and the fuel bar.
 
 `selftest_door_fade` checks the fade goes from clear to black, is half at the middle, eases, and lasts 0.4 s.
+
+**Deaths.** `selftest_deaths` checks that the ways of dying are numbered as the world numbers them, that a balloon of water soaks, that a cloud stays 240 ticks which is 4 s, that a harm and a player cross the border with every field, and that the death is among them.
 
 ### `main.odin`
 **What it does:** Entry point, argument handling, and the frame loop. Each frame it updates the current scene, renders the scene into an off-screen texture, copies that through the heat shader, and then draws the scene's overlay. `--scene hall`, `shop`, `range` and `broker` start in a place of the building. The black of a door is drawn over everything, after the scene's own screen, and the fade is stepped each frame. The memory of the lab is let go at the end.
@@ -1167,6 +1177,8 @@ A seventh check, `selftest_stock`, puts the close button and the 18 slots of the
 **The jetpack and the dash.** A `Player_View` also has `moves`, `fuel` and `dash_wait`, from the snapshot, and an `Input` also has `jet` and `dash`. The dash is one event in the input and the host sends it for a single tick. What a thumb does to ask for them is in `moves.odin`.
 
 **Practice balloons.** With nothing on any hook each of the three slots holds a plain water balloon.
+
+A `Player_View` has `death`, how a player who is knocked out was knocked out, as a `chemistry.Death` counts it.
 
 ### `arena_test.odin`
 **What it does:** Looking follows the lab's headings, and the pitch stops short of straight up and down. The direction on the wire keeps its heading and is scaled to 1000. A throw charges over the set time and stops at full, and the power runs from the weakest to the strongest and never falls as the charge grows. Slots follow the hooks one for one, the fill is rounded and kept inside what a balloon holds, and an empty loadout offers one practice balloon while any other loadout gets none. The thrower starts on the first balloon it has, only a slot with a balloon can be chosen, and choosing another drops a throw in progress. Holding charges and letting go throws at the power reached, a full charge is the strongest however long it is held, a tap is a weak throw and not no throw, the cooldown has to be waited out and shows before the button is pressed, nothing is thrown from an empty slot or without a press, and a balloon that goes while it is being charged is not thrown. Players are found by id, the eye is above the feet and goes up with them, and a player is on the floor within 2 cm of it. A host is driven only through its table. Headings turn the short way round, drawing between ticks lies between them with the ends where they should be and the alpha kept inside 0 to 1, things that are new appear where they are, things that are gone do not, and balloons are matched by id and not by place in the list. The slots carry what each balloon becomes, from the whole mixture and not from the compound that is most of it, and the practice balloon is a plain splash. Each slot carries the harm of its mixture: the numbers of acid, of sulfur dioxide and of ether to the byte, and the part that a mixed balloon has.
@@ -1246,6 +1258,19 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 ### `assist_test.odin`
 **What it does:** A throw aimed straight at a player, which a balloon falls short of, is bent up to meet them at every range and strength that reach, and a plain one does not; a walking player is led, in four directions, and the assisted throw comes within 0.3 of the plain one's distance. The bend is 0.9 of the way to the solved throw and stays a unit vector. A throw off by less than the cone is pulled in to well under half the miss. Players outside the cone, too near, too far, knocked out, or alone are not helped toward, and neither is a thrower who is down. Of two players in the cone the one nearer the aim is chosen. A throw that cannot reach is thrown as aimed, with a candidate and no help. A player three metres up is met. The solved throw passes within 0.12 m of the chest of a player standing, at several ranges and strengths and in the air, and a lob at a walking player is within 0.34 m only if the flight time allows for how steeply it goes. The tracker learns a speed, smooths it by dt times 8 per step, forgets a player who leaves, starts again for one who returns, and leaves an id it has no place for. The projection gives the middle for a point dead ahead, 0.0643 and 0.1428 for a metre to the right and up at 10 m, nothing for a point behind or nearer than 0.1 m, and 1 at the edge of the field of view.
 
+### `death.odin`
+**What it does:** What a knocked-out player looks like for the seconds after it, by how they were knocked out, in package `arena`. `death_pose` gives, for a way of dying and the time since, whether the body is still to be drawn, how far over it has fallen, how far it has melted, whether it is on fire and how big the puddle is. A melted body melts over 1.6 s where it stands and leaves a puddle that grows as it melts and stays 4 s from the start. Every other body falls over in 0.5 s and lies there until 2.5 s, on fire for all of that if it was burned. `Death_Fx` is a death that is going on, kept by the client for each player: `death_start` takes the way, the place and the heading from the player the moment they are seen knocked out, and `death_step` runs it on and ends it when nothing of it is left to draw. A way that does not exist counts as the last.
+
+**Decisions:**
+- The owner said an acid melts the player on death and an exothermic balloon catches them on fire. The other ways were not described, so they fall over and lie there for a moment, where they used to vanish at once. What each should look like is open.
+- The puddle and the body are drawn by the scene from this, and the fire, bubbles and fumes come off the body by the way it happened, see `scene_arena.odin`.
+
+**Tests:** `death_test.odin`.
+
+### `death_test.odin`
+**What it does:** A body falls over in half a second and lies until two and a half, for every way but melting. Only a burned body is on fire and only while it lies there. A melted body melts and its puddle grows together, the body is gone at 1.6 s, the puddle stays until 4 s and then goes. A time before the start is the start. The ease starts and ends slowly. A death starts where the player stood with the way they were knocked out, and a way that does not exist is the last. A death goes on as long as there is something to draw and then ends, and one that is not going on does not age.
+
+
 
 
 
@@ -1262,6 +1287,8 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 Each player's hit points are read from the snapshot into the view. The bot looks at the match as of the last tick, with `bot_step(&bot, &curr, id, dt)`, and sends what comes back as a client would: an input every tick and a throw when it throws, a water balloon of the practice size with the aim and power the bot chose. Each match seed gives each bot its own random numbers, and the first bot has the numbers a match with a single bot always had.
 
 **The jetpack and the dash.** `local_send` puts the jet and the dash into the buttons byte. A dash is kept in `Local_Host.dash` until a tick sends it and is then cleared, so a dash asked for in a frame that has no tick is not lost to the next frame's input, and a press is never sent twice. The fuel and the wait for the dash come back from the snapshot as fractions, 0 to 1.
+
+**Conversions.** `player_view_of` turns what the world reports for a player into the client's view of one, with the death, and `harm_to_tv` turns a harm into what the world takes, with the death. They were part of longer procedures and are pure now so that the selftest can check every field.
 
 ### `arena_view.odin`
 **What it does:** The coliseum mesh and the balloons. `arena_mesh_init` builds the mesh the way the lab's is built, a colour for each vertex, from boxes that may be turned, into a `Lab_Mesh`, so it is drawn and freed with the lab's own procedures. `Arena_View` holds a balloon body for the hand, one for each slot to draw its balloons in flight, and a plain one for everybody else's. Only the one in the hand is simulated, and swings from the hand as the lab's does. The others are posed once, hanging, and drawn wherever the match says a balloon is. The player's own balloons wear the drawing of the slot they came from, and the picture goes slowly round them as they fly.
@@ -1310,6 +1337,8 @@ The basket is drawn with the other balloons, in the 3D part, from the same view 
 **Reload.** The reload button is the eighth button in the list given to the controls and sits above the jump button. A press, or the R key, starts a reload if the basket is short, and a thrown balloon is used up only when the world took the throw. A toast says when the basket is empty, when a reload begins and when the basket is full again.
 
 **Aim assist.** `tracker_update` runs each frame on the view. When the throw is let go, `assist_aim` bends the direction for the power it was charged to, and the world gets that direction. Every frame the same is worked out for the strength charged to now, a tap when not charging, for the ring on the screen, and not at all while the player is down, choking or reloading or has nothing to throw.
+
+**Deaths and clouds.** When a player is seen knocked out, a death starts for them with the way the world says. Each frame it runs on, and by the way it came off the body: fire on a burned body, green bubbles from a melting one, sickly fumes from a suffocated one, and a splash or a puff of dust at the start of a soaked or a blown one. A melted body leaves a flat green slab on the floor that is as wide as it has melted. A cloud of gas is drawn as wide as the burst reached, for as many seconds as the world keeps it, which it asks the world and does not guess.
 
 ### `arena.fs`
 **What it does:** The fragment shader of the coliseum. There are two versions, `shaders/glsl330/` for desktop and `shaders/glsl100/` for OpenGL ES 2 and the browser, and both use the lab's vertex shader. It is the lab's shading, a ground and sky ambient term, a key light, full brightness for anything emissive, a sheen on glossy surfaces, and the light of a blast, in a sunlit setting: the ambient is warmer from below, the key light is stronger and from a lower angle, and the haze is the colour of the sky and starts at 45 m instead of 10.
@@ -1363,6 +1392,19 @@ The basket is drawn with the other balloons, in the 3D part, from the same view 
 ### `pose_test.odin`
 **What it does:** A character standing still is not swung or lifted. At full speed the legs swing against each other and the arms against the legs, to the full swing and no further, and slower walking swings less, up to walking speed. The cycle goes round at the speed of the stride and the phase stays inside one turn. Stopping slows down and does not snap, a big frame does not throw the smoothing past its target, and the air is eased into and out of. In the air the legs are drawn up, the arms are out and forward, and the walk stops. A throw winds back, goes up and forward, and comes down, at 0.2 s and 0.35 s, with no jump bigger than a few hundredths of a radian in a millisecond. It runs its course and ends, moves the right arm only, and wins over the walk. The body and head are lifted by the walk and the legs are not, a part swings about its pivot and stays on it, the arms are held a little out and further in the air, and placing a character puts its parts at the feet facing the heading.
 
+### `fall.odin`
+**What it does:** How a character looks as it goes, in package `character`: the root matrix with a turn or a squash put on it, from a number that runs from 0 to 1. `root_fallen` turns the body about the feet, backward, away from where it faced, to lie on its back, and lifts it 0.12 m as it goes over so that its back is on the floor and not in it. `root_melted` squashes it to a twentieth of its height and spreads it a third wider, standing where it stood. `mat_scale` is the scale matrix they use. Both hold the number between 0 and 1.
+
+**Decisions:**
+- The owner's notes say an acid melts the player it knocks out and a fire catches them on fire. A melted body melts where it stands and every other falls over backward, which is the plainest thing to show for the ways of dying that he has not described.
+- The turn is about the feet, so the body goes over the way a tree does, and that is a guess at what looks right. It has not been seen on a phone.
+
+**Tests:** `fall_test.odin`.
+
+### `fall_test.odin`
+**What it does:** A character that has not begun to fall or melt is where it stood, for several headings. It falls over backward, whichever way it faced, with the head 0.12 m up and behind at the end and at 45 degrees half way. When it has fallen the back of the body is on the floor and the front 0.24 m up. The numbers are held between 0 and 1. A melting body at the end has a head at a twentieth of its height and is a third wider each way, about its feet and whichever way it faced, and half way is half of that. The scale matrix scales each axis by its own number.
+
+
 ### `bot.odin`
 **What it does:** A stand-in for another player, so there is somebody to fight while the match has only one human. `bot_step` looks at the match like a client would and gives what a client gives: an input and, now and then, a throw with its aim and power. Each step it picks the nearest player still standing, and keeps its idea of how fast they walk from how far they moved. It turns, at no more than 3.2 rad/s, to face the heading a throw has to go in to meet them (`bot_aim`, which leads a walking target and solves the arc for the simulation's gravity and the hand's height and reach), and throws when it faces that heading within 0.12 rad, the target is between 3 and 18 m away, it has been after them for 0.35 s, and 2.2 to 4 s have passed since its last throw. Between throws it keeps a range: it closes in beyond 11 m, backs away inside 6 m, and circles at a good range, changing direction every 1 to 2.5 s with a chance of 0.7. It sidesteps the path of a balloon of somebody else's that is coming its way within 7 m and passing within 1.8 m, but it does not see every one: when a balloon first comes at it, a draw decides once whether the bot sees it (a chance of 0.4, and never within 1.2 s of its last sidestep), and a balloon it sees is dodged only after a reaction time of 0.25 to 0.45 s. It steers in from the wall beyond 16.5 m, taps jump now and then, and with nobody left to fight walks back to the middle and waits. Wounded, at 30 hit points or fewer, it wants to be between 10 and 15 m away. A bot that is knocked out does nothing.
 
@@ -1393,6 +1435,8 @@ The basket is drawn with the other balloons, in the 3D part, from the same view 
 - The glow and sheen of each vertex ride in the texture coordinates, as the coliseum's do.
 
 A player who is knocked out is not drawn. Over the head of every other player who is standing a bar of hit points faces the camera: a dark back and the part left in front of it, from the left, green, then gold at half, then red at a quarter. It is made of two flat rectangles, each of two triangles, drawn in the same pass as the characters.
+
+A player who is knocked out is drawn for the seconds of their death, falling over or melting by how it happened, and not at all after, where they were not drawn at all.
 
 ## CI and Workflows
 
@@ -1477,6 +1521,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `tv_encode_throw` has a state and a kind after the slot, and the burst view has them where the padding was. The arguments are in the order of the header, which the library's own test checks against the library.
 - `tv_encode_throw` has a `^TvHarm` and the player view has `statuses` where the padding was, in step with the header, and `tv_sizeof_harm` is checked by the selftest.
 - ABI 7: `TvPlayerView` grew from 20 to 24 bytes, and the size is asserted on both sides.
+- ABI 8: `TvHarm` is 9 bytes.
 
 ### `android_entry.odin`
 - The first installed Android build crashed on launch. Odin's ABI lowering for 32-bit ARM returns an 8-byte float struct in registers, but the NDK uses a hidden return pointer, so the per-frame call to `GetMousePosition` made raylib write through a garbage pointer. All other raylib calls matched. Fixed with a C wrapper, and `scripts/check_android_abi.py` now guards against the same mistake. Confirmed on the device: the app runs.
@@ -1834,6 +1879,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `selftest_building` is new: 11 lines, so the selftest has 179 ok lines. Its state hash is as it was.
 - `selftest_moves` is new: 13 lines, which with the 179 before make 192. The state hash changed with the jetpack and dash, to 0x593c7037ba8e3229, because the fuel, the wait for the dash and the upward speed are in it.
 - `selftest_door_fade` is new: 3 lines, which with the 192 before make 195. Two older lines of the door test, that the screen is black in a quarter of a second and back in another quarter, now say 0.4: 24 to 25 frames to black and no more than 50 in all.
+- `selftest_deaths` is new: 7 lines, which with the 195 before make 202. The state hash changed again, to 0x4ed983e0a421dfa9, because the way a player was knocked out and the clouds of gas are in it.
 
 ### `softbody_bench.odin`
 - None recorded yet.
@@ -1846,11 +1892,13 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet. The size, count, and timing of every part are first guesses. Nothing has been seen on a phone.
 - A pop at the size of the lab is a few centimetres across, and from 20 m away in the arena it was too small to see. `pop_scaled` was added, and the first checks of it with deliberate changes found that the growth of the mist and the distance the drops start from were not tested, so the tests now check each part.
 - `exhaust` is new and has not been seen on a phone.
+- `flame` is new.
 
 ### `effects_test.odin`
 - The first test of the full pool could not tell the particle nearest its end from any other. Changing the code to replace a fixed one, and then to replace the youngest, still passed. The test now marks one particle nearest its end and one young one, and checks which is replaced.
 - The first run of the check that changes the code on purpose used a script with its arguments shifted, so no change was applied and every run counted as a pass. It was redone with a check that the change was applied, and then every change made a test fail.
 - The first exhaust test made 200 flames and found 165, because the particle store holds 220 and the sparks take room too. It makes 100.
+- A flame test is new.
 
 ### `effects_view.odin`
 - None recorded yet. Not seen on a phone: how the blended and added particles look together, how large they are on a small screen, and whether the room hides them as it should.
@@ -1982,6 +2030,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `Player_View` has `statuses`, and `Throw` and `Slot` have `harm`.
 - `Player_View` has `moves`, `fuel` and `dash_wait` and `Input` has `jet` and `dash`. Nothing in the existing tests built either by position, so none changed.
 - With an empty loadout every slot is a practice balloon of water, so that the basket is not empty.
+- `Player_View.death`.
 
 ### `arena_test.odin`
 - None recorded yet.
@@ -1989,6 +2038,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet.
 - The test of the slots names what each balloon becomes, and the new test checks that it comes from the whole mixture, from its temperature, and that the practice balloon is plain.
 - The practice test says three balloons and not one, and is named so.
+- The tests that pin a slot's harm have the death of each compound: melted for the acid, burned for the ether and suffocated for the gas.
 
 ### `coliseum.odin`
 - The first door and pillars stood 0.03 m inside the line of the arena wall, and the test that nothing stands on the sand failed. They now stand 0.08 m out, a limit the test knows about, and a door flush with the wall would have drawn the same face twice. The look of the building has not been seen, only measured.
@@ -2025,6 +2075,18 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `assist_test.odin`
 - Written with `assist.odin`. The test of the tracker after a stop first built its view a step ahead, so the player had not stopped, and a view that comes with no time passed first set the speed to zero. It now leaves the speed alone and takes the place.
 
+### `death.odin`
+- New. A headless run with every throw made lethal and acid showed a bot melt, its puddle grow to about a thousand pixels on a 1200 by 540 screen, and go at 4 s, the same as the world's clock for the death. The numbers are first guesses and the look has not been seen on a phone. 30 deliberate changes of this and `fall.odin` were all caught.
+
+### `death_test.odin`
+- Written with `death.odin`.
+
+### `fall.odin`
+- New. The turn about the feet came out the right way round, the head going behind, at the first try of the test that says so.
+
+### `fall_test.odin`
+- Written with `fall.odin`.
+
 ### `host_local.odin`
 - The slot of a balloon holds its mixture and the throw sends the main compound and the whole volume. See `loadout.odin`.
 - The three-bot match was run for thirty seconds in the selftest with one seed only. Whether it holds up over longer matches, other seeds and a player who moves has not been tried.
@@ -2038,6 +2100,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The throw takes a `TvHarm` that is built from the throw's harm in the host. The arena was run headless for 1500 frames with a copy of the client in which the bots threw balloons of chlorine at the player (the copy was thrown away and is not in the delivery): the player had the choking bit from the first gas on, as the view of the arena read it, hit points stayed at 100, because a gas takes none and choking drains none, and clouds were made and counted. The throw button, the status line and the cancelling of a throw in progress were not run, since nothing pressed them.
 - The dash is kept until a tick sends it. A first version put the dash straight into the input that is sent every tick, which would send it again on every tick until the next frame cleared it, and a frame with no tick lost it. The selftest asks for a dash in a frame with no tick to check it.
 - A line that cleared the dash in the stored input was redundant, since the latched dash replaces it when the input is sent, and a deliberate-change check showed it. It was taken out. Ten changes of the host were all caught by the selftest.
+- The view of a player and the harm of a throw were made into procedures of their own. A first selftest line compared a place and a heading with exact numbers, which came out one unit in the last place off, and it allows for that now. The baseline of the selftest was found broken by that line before any change was tried, so the first ten deliberate changes were run again once it was mended, and all ten were caught.
 
 ### `arena_view.odin`
 - A pixel check of the drawing of the arena counted the colours that differ between a run and a control. The balloon in the hand differed from nothing by about 13000 pixels, the balloon in flight by about 4800 when near and a hundred when across the sand, and nothing differed before the balloon was thrown. With a saturated drawing on slot 0, the purple pixels were 7700 on the balloon in the hand and a further 2300 on the one in flight, and none without the drawing.
@@ -2072,6 +2135,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The call of `arena_view_draw` passes the basis of the camera and whether the player is up.
 - The basket holds what is left of the slots, and `a.full` keeps what the match started with for a reload.
 - The throw is bent by the assist, and the ring is drawn from the camera's own directions, which include the shake of a blast, and not from the look.
+- The cloud's reach and time come from the world. It had been 1.2 m wide for 4 s whatever the burst, and the 4 s was only agreed by the same number in two places. A death is drawn from the player's own place and heading when they were knocked out, not from where they are after, which is the same.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.
@@ -2110,6 +2174,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet.
 
 - None recorded yet. The bars are drawn in the world and not on the screen, so they need no projection, which the Android build of raylib cannot return as a float struct.
+- `character_pool_draw` takes the deaths that are going on.
 
 ### `equipment.odin`
 - The shelf boards were first put 2 cm off the wall. A test that the boards are flat against it found that, and `SHELF_Z` was moved.
@@ -2165,9 +2230,11 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - What each status and each death give in each state is tested as a table, for every status and death in every state, because the compounds do not reach every pair.
 - The wording of the six kinds that cannot happen yet is the owner's list read against the vocabulary of the harm that the pages have: nothing is cold, a flood, or takes the oxygen away. They are in the enum so that the wire is the same when they can.
 - `throw_harm_of` took `min(count, MAX_STATUSES)` of the statuses, and a deliberate change to it showed that it could not matter, because `harm_of` holds at most that many. The `min` is gone. Checked with 12 deliberate changes to it and to the lines of `arena.odin` that use it, one at a time: all were caught. A thirteenth, that a status of none has no bit, lived because the check it changed was redundant, and it was taken out.
+- `PLAIN_HARM` soaks, which is what the page of water says, so that a balloon of water and a plain balloon are one thing.
 
 ### `burst_test.odin`
 - Written with `burst.odin`. The tests of the temperature edges use the numbers of the pages (water boils at 100, acetaldehyde at 20.2, acetic acid flashes at 39), so a change to those pages fails them, and is to be read there.
+- The tests of the harm pin the death of the acid and the ether, and of a plain balloon.
 
 ### `mix_label.odin`
 - New, with no test, as above.

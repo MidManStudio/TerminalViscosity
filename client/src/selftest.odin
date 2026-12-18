@@ -97,6 +97,7 @@ selftest :: proc() -> int {
 	selftest_building(&failures)
 	selftest_moves(&failures)
 	selftest_door_fade(&failures)
+	selftest_deaths(&failures)
 
 	fmt.printf("state_hash=%#016x\n", tv_world_state_hash(w))
 	if failures == 0 {
@@ -1226,4 +1227,32 @@ selftest_door_fade :: proc(failures: ^int) {
 	check(failures, fade_alpha(0) == 0 && fade_alpha(1) == 255 && fade_alpha(0.5) == 127, "the fade goes from clear to black and is half black half way")
 	check(failures, fade_alpha(0.25) < 64 && fade_alpha(0.75) > 191, "and eases, slow at the ends")
 	check(failures, FADE_SECONDS == 0.4, "a door's fade is 0.4 s each way")
+}
+
+// How a player is knocked out and how long a cloud of gas stays: the numbers the client and the world must agree on, and
+// the conversions that carry them.
+selftest_deaths :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	D :: chemistry.Death
+	check(failures, u8(D.None) == 0 && u8(D.Soaked) == 1 && u8(D.Melted) == 2 && u8(D.Burned) == 3 && u8(D.Blown) == 4 && u8(D.Suffocated) == 5, "the ways of dying are numbered as the world numbers them")
+	check(failures, chemistry.PLAIN_HARM.death == u8(D.Soaked), "a balloon of water soaks")
+	check(failures, tv_cloud_ticks() == 240 && arena_cloud_seconds() == 4, "a cloud of gas stays 240 ticks, which is 4 s")
+	// A harm goes to the world with every field.
+	harm := chemistry.Throw_Harm{damage = 70, volatility_q = 33, death = u8(D.Melted), statuses = {0 = {.Corroding, 153, 60}, 1 = {.Choking, 20, 30}}}
+	tv := harm_to_tv(harm)
+	check(failures, tv.damage == 70 && tv.volatility_q == 33 && tv.death == 2, "the damage, volatility and death of a harm go to the world")
+	check(failures, tv.statuses[0] == TvStatusHit{u8(chemistry.Status.Corroding), 153, 60} && tv.statuses[1] == TvStatusHit{u8(chemistry.Status.Choking), 20, 30}, "and both its statuses")
+	// A player comes back from the world with every field.
+	raw := TvPlayerView{id = 3, hp = 0, statuses = 5, moves = 2, fuel_q = 255, dash_q = 255, death = 3, pos_mm = {1500, 250, -2000}, yaw_mrad = 1570}
+	p := player_view_of(raw)
+	check(failures, p.id == 3 && p.hp == 0 && p.statuses == 5 && p.moves == 2 && p.death == 3, "a player's id, hit points, statuses, moves and death come back")
+	near := abs(p.pos.x - 1.5) < 1e-4 && abs(p.pos.y - 0.25) < 1e-4 && abs(p.pos.z + 2) < 1e-4 && abs(p.yaw - 1.57) < 1e-4
+	check(failures, p.fuel == 1 && p.dash_wait == 1 && near, "and the fuel, the wait, the place and the heading")
 }

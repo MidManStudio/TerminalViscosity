@@ -107,17 +107,7 @@ local_read :: proc(h: ^Local_Host, view: ^arena.Match_View) -> bool {
 	view.tick = tick
 	view.player_count = int(pc)
 	for i in 0 ..< int(pc) {
-		p := h.players[i]
-		view.players[i] = {
-			id  = p.id,
-			pos = {f32(p.pos_mm[0]), f32(p.pos_mm[1]), f32(p.pos_mm[2])} * 0.001,
-			yaw = f32(p.yaw_mrad) * 0.001,
-			hp  = p.hp,
-			statuses = p.statuses,
-			moves = p.moves,
-			fuel = f32(p.fuel_q) / 255,
-			dash_wait = f32(p.dash_q) / 255,
-		}
+		view.players[i] = player_view_of(h.players[i])
 	}
 	view.balloon_count = int(bc)
 	for i in 0 ..< int(bc) {
@@ -189,14 +179,36 @@ local_send_input :: proc(h: ^Local_Host) {
 	}
 }
 
+// The player the world reports, as the client's view of one: metres and radians, and the fuel and the wait for the dash
+// as fractions from 0 to 1.
+player_view_of :: proc(p: TvPlayerView) -> arena.Player_View {
+	return {
+		id = p.id,
+		pos = {f32(p.pos_mm[0]), f32(p.pos_mm[1]), f32(p.pos_mm[2])} * 0.001,
+		yaw = f32(p.yaw_mrad) * 0.001,
+		hp = p.hp,
+		statuses = p.statuses,
+		death = p.death,
+		moves = p.moves,
+		fuel = f32(p.fuel_q) / 255,
+		dash_wait = f32(p.dash_q) / 255,
+	}
+}
+
+// What a balloon does to a player, as the world takes it: the damage, the volatility, how it kills, and the statuses.
+harm_to_tv :: proc(harm: chemistry.Throw_Harm) -> (out: TvHarm) {
+	out = {damage = harm.damage, volatility_q = harm.volatility_q, death = harm.death}
+	for k in 0 ..< len(out.statuses) {
+		s := harm.statuses[k]
+		out.statuses[k] = {kind = u8(s.status), power_q = s.power_q, tenths = s.tenths}
+	}
+	return
+}
+
 local_throw :: proc(h: ^Local_Host, player: u8, throw: arena.Throw) -> bool {
 	chamber := TvChamber{compound = throw.compound, volume_ml = throw.ml}
 	dir := arena.dir_wire(throw.dir)
-	harm := TvHarm{damage = throw.harm.damage, volatility_q = throw.harm.volatility_q}
-	for k in 0 ..< len(harm.statuses) {
-		s := throw.harm.statuses[k]
-		harm.statuses[k] = {kind = u8(s.status), power_q = s.power_q, tenths = s.tenths}
-	}
+	harm := harm_to_tv(throw.harm)
 	cmd: [64]u8
 	n := tv_encode_throw(&chamber, 1, throw.slot, u8(throw.burst.state), u8(throw.burst.kind), &harm, dir.x, dir.y, dir.z, throw.power, raw_data(cmd[:]), len(cmd))
 	if n <= 0 {

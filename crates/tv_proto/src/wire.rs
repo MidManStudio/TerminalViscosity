@@ -47,7 +47,7 @@ const TAG_EVENT_LIST: u8 = 0x21;
 /// Bytes one balloon occupies inside a snapshot.
 pub const BALLOON_STATE_BYTES: usize = 24;
 /// Bytes one player occupies inside a snapshot.
-pub const PLAYER_STATE_BYTES: usize = 20;
+pub const PLAYER_STATE_BYTES: usize = 21;
 /// Bytes of snapshot header (tag, tick, player count, balloon count).
 pub const SNAPSHOT_HEADER_BYTES: usize = 7;
 
@@ -129,6 +129,21 @@ pub const STATUS_CHOKING: u8 = 3;
 pub const STATUS_DROWSY: u8 = 4;
 /// How many kinds of status there are, counting none.
 pub const STATUS_KINDS: u8 = 5;
+
+/// How a balloon kills, or how a player was knocked out: none in particular.
+pub const DEATH_NONE: u8 = 0;
+/// Knocked out by being soaked, as a balloon of water does.
+pub const DEATH_SOAKED: u8 = 1;
+/// Knocked out by being melted, as an acid does.
+pub const DEATH_MELTED: u8 = 2;
+/// Knocked out by being burned.
+pub const DEATH_BURNED: u8 = 3;
+/// Knocked out by a blast.
+pub const DEATH_BLOWN: u8 = 4;
+/// Knocked out by being suffocated, as a gas does.
+pub const DEATH_SUFFOCATED: u8 = 5;
+/// The number of ways there are, one more than the last.
+pub const DEATH_KINDS: u8 = 6;
 /// Most statuses one balloon carries.
 pub const MAX_STATUSES: usize = 2;
 
@@ -162,6 +177,8 @@ pub struct Harm {
     pub damage: u8,
     /// 0 to 255 for 0 to 1, which adds to the damage and to the reach of the burst.
     pub volatility_q: u8,
+    /// How it kills a player whose last hit points it takes, `DEATH_NONE` to `DEATH_SUFFOCATED`.
+    pub death: u8,
     /// The statuses, in the places that are used.
     pub statuses: [StatusHit; MAX_STATUSES],
 }
@@ -171,6 +188,7 @@ impl Harm {
     pub const PLAIN: Harm = Harm {
         damage: 20,
         volatility_q: 0,
+        death: DEATH_NONE,
         statuses: [StatusHit {
             kind: 0,
             power_q: 0,
@@ -178,14 +196,15 @@ impl Harm {
         }; MAX_STATUSES],
     };
 
-    /// Whether every status is one of the kinds there are.
+    /// Whether every status is one of the kinds there are, and the way it kills is one of the ways.
     pub fn is_valid(&self) -> bool {
-        self.statuses.iter().all(|s| s.kind < STATUS_KINDS)
+        self.death < DEATH_KINDS && self.statuses.iter().all(|s| s.kind < STATUS_KINDS)
     }
 
     fn write(&self, w: &mut Writer) {
         w.u8(self.damage);
         w.u8(self.volatility_q);
+        w.u8(self.death);
         for s in &self.statuses {
             w.u8(s.kind);
             w.u8(s.power_q);
@@ -196,6 +215,7 @@ impl Harm {
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let damage = r.u8()?;
         let volatility_q = r.u8()?;
+        let death = r.u8()?;
         let mut statuses = [StatusHit::default(); MAX_STATUSES];
         for s in &mut statuses {
             *s = StatusHit {
@@ -207,10 +227,11 @@ impl Harm {
         let harm = Harm {
             damage,
             volatility_q,
+            death,
             statuses,
         };
         if !harm.is_valid() {
-            return Err(DecodeError::BadValue("status kind"));
+            return Err(DecodeError::BadValue("status kind or death"));
         }
         Ok(harm)
     }
@@ -501,6 +522,8 @@ pub struct PlayerState {
     pub fuel_q: u8,
     /// How much of the dash wait is left, from 0 (ready to dash) to 255 (just dashed).
     pub dash_q: u8,
+    /// How a knocked-out player was knocked out, `DEATH_NONE` to `DEATH_SUFFOCATED`, and `DEATH_NONE` while standing.
+    pub death: u8,
 }
 
 /// Authoritative world state sent at the snapshot rate.
@@ -549,6 +572,7 @@ impl Snapshot {
             w.u8(p.moves);
             w.u8(p.fuel_q);
             w.u8(p.dash_q);
+            w.u8(p.death);
         }
         for b in &self.balloons {
             w.u16(b.id);
@@ -610,6 +634,13 @@ impl Snapshot {
                 },
                 fuel_q: r.u8()?,
                 dash_q: r.u8()?,
+                death: {
+                    let kind = r.u8()?;
+                    if kind >= DEATH_KINDS {
+                        return Err(DecodeError::BadValue("player death"));
+                    }
+                    kind
+                },
             });
         }
         let mut balloons = Vec::with_capacity(n);

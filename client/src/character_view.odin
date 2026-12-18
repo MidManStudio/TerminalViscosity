@@ -109,20 +109,29 @@ rl_matrix :: proc(m: character.Mat) -> (out: rl.Matrix) {
 }
 
 // Draws every player but the local one, with the material (and so the shader) of the coliseum.
-character_pool_draw :: proc(pool: ^Character_Pool, view: ^arena.Match_View, local: u8, material: rl.Material) {
+character_pool_draw :: proc(pool: ^Character_Pool, view: ^arena.Match_View, local: u8, material: rl.Material, deaths: ^[arena.MAX_PLAYERS]arena.Death_Fx) {
 	for i in 0 ..< view.player_count {
 		p := view.players[i]
 		if p.id == local {
 			continue
 		}
-		if arena.knocked_out(p) {
-			continue
-		}
 		id := int(p.id) % arena.MAX_PLAYERS
+		root := character.root_matrix(p.pos, p.yaw)
+		if arena.knocked_out(p) {
+			// A player who is down is drawn for a few seconds going over or melting, by how it happened, and then not.
+			fx := deaths[id]
+			if !fx.active {
+				continue
+			}
+			pose := arena.death_pose(fx.death, fx.age)
+			if !pose.body {
+				continue
+			}
+			root = pose.melt > 0 ? character.root_melted(fx.pos, fx.yaw, pose.melt) : character.root_fallen(fx.pos, fx.yaw, pose.fall)
+		}
 		if !pool.built[id] {
 			character_build(pool, id)
 		}
-		root := character.root_matrix(p.pos, p.yaw)
 		pose := character.anim_pose(&pool.anim[id])
 		for part in character.Part {
 			rl.DrawMesh(pool.meshes[id][part], material, rl_matrix(character.part_matrix(root, pose, part)))

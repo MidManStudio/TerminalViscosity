@@ -6,16 +6,21 @@
 //! World tests: determinism, players walking, balloon flight, rejected commands, and the
 //! snapshot budget.
 use tv_proto::{
+    status_bit, DEATH_BLOWN, DEATH_BURNED, DEATH_KINDS, DEATH_MELTED, DEATH_NONE, DEATH_SOAKED,
+    DEATH_SUFFOCATED, STATUS_BURNING, STATUS_CHOKING, STATUS_CORRODING,
+};
+use tv_proto::{
     Chamber, Command, Event, Recipe, Snapshot, BUTTON_DASH_BACK, BUTTON_DASH_FORWARD,
     BUTTON_DASH_LEFT, BUTTON_DASH_RIGHT, BUTTON_JET, BUTTON_JUMP, MAX_BALLOONS_PER_SNAPSHOT,
     MAX_HEALTH, MAX_PAYLOAD_BYTES, MAX_PLAYERS, MOVE_DASHING, MOVE_JETTING, STATUS_DROWSY,
 };
 use tv_sim::testkit::{scripted_commands, synthetic_chem};
 use tv_sim::{
-    ChemBackend, NullChem, Outcome, SplitMix64, TableChem, World, ARENA_RADIUS_M, DAMAGE_BASE_HP,
-    DASH_COOLDOWN_TICKS, DASH_SPEED_MS, DASH_TICKS, INPUT_TIMEOUT_TICKS, JET_ACCEL_MS2,
-    JET_CEILING_M, JET_CLIMB_MS, JET_FUEL_SECONDS, JET_RECHARGE_SECONDS, JUMP_SPEED_MS,
-    PLAYER_RADIUS_M, RESPAWN_TICKS, TICK_HZ, WALK_SPEED_MS,
+    ChemBackend, NullChem, Outcome, SplitMix64, TableChem, World, ARENA_RADIUS_M,
+    CLOUD_PERIOD_TICKS, CLOUD_TICKS, DAMAGE_BASE_HP, DASH_COOLDOWN_TICKS, DASH_SPEED_MS,
+    DASH_TICKS, INPUT_TIMEOUT_TICKS, JET_ACCEL_MS2, JET_CEILING_M, JET_CLIMB_MS, JET_FUEL_SECONDS,
+    JET_RECHARGE_SECONDS, JUMP_SPEED_MS, MAX_CLOUDS, PLAYER_RADIUS_M, RESPAWN_TICKS, TICK_HZ,
+    WALK_SPEED_MS,
 };
 
 fn simple_recipe() -> Recipe {
@@ -1239,6 +1244,7 @@ fn harm(damage: u8, statuses: [tv_proto::StatusHit; 2]) -> tv_proto::Harm {
     tv_proto::Harm {
         damage,
         volatility_q: 0,
+        death: 0,
         statuses,
     }
 }
@@ -1995,5 +2001,345 @@ fn the_tank_never_holds_more_than_full() {
         near(state_of(&w, 0).fuel_q as i32, 170, 1),
         "{}",
         state_of(&w, 0).fuel_q
+    );
+}
+
+// ---- how a player is knocked out, and clouds of gas
+
+/// A harm that takes every hit point and kills the way `death` says.
+fn lethal(death: u8) -> tv_proto::Harm {
+    tv_proto::Harm {
+        damage: 255,
+        volatility_q: 0,
+        death,
+        statuses: [NO_STATUS; 2],
+    }
+}
+
+fn gas() -> tv_proto::BurstClass {
+    tv_proto::BurstClass { state: 2, kind: 9 }
+}
+
+fn death_of(w: &World<NullChem>, id: u8) -> u8 {
+    state_of(w, id).death
+}
+
+#[test]
+fn a_player_knocked_out_by_a_balloon_is_knocked_out_the_way_the_balloon_kills() {
+    for death in 0..DEATH_KINDS {
+        let w = splash(lethal(death));
+        assert_eq!(hp(&w, 4), 0, "death {death}");
+        assert_eq!(death_of(&w, 4), death, "the snapshot says how");
+        assert_eq!(death_of(&w, 0), DEATH_NONE, "the thrower is up");
+    }
+    assert_eq!(
+        [
+            DEATH_SOAKED,
+            DEATH_MELTED,
+            DEATH_BURNED,
+            DEATH_BLOWN,
+            DEATH_SUFFOCATED
+        ],
+        [1, 2, 3, 4, 5]
+    );
+}
+
+#[test]
+fn a_player_who_is_up_has_no_way_of_dying_and_comes_back_with_none() {
+    let mut w = splash(lethal(DEATH_MELTED));
+    assert_eq!(death_of(&w, 4), DEATH_MELTED);
+    wait(&mut w, RESPAWN_TICKS as u32 + 2);
+    assert_eq!(hp(&w, 4), MAX_HEALTH);
+    assert_eq!(death_of(&w, 4), DEATH_NONE, "back up, no way of dying");
+    // And a player who was hit but not knocked out has none.
+    let hurt = splash(harm(40, [NO_STATUS; 2]));
+    assert!(hp(&hurt, 4) > 0 && death_of(&hurt, 4) == DEATH_NONE);
+}
+
+#[test]
+fn a_player_whose_burning_or_corroding_takes_the_last_hit_point_dies_of_it() {
+    for (kind, want) in [
+        (STATUS_BURNING, DEATH_BURNED),
+        (STATUS_CORRODING, DEATH_MELTED),
+    ] {
+        let mut w = splash(harm(0, [hit(kind, 255, 255), NO_STATUS]));
+        assert!(hp(&w, 4) > 0, "the burst does not do it");
+        wait(&mut w, 11 * 60);
+        assert_eq!(hp(&w, 4), 0, "status {kind}");
+        assert_eq!(death_of(&w, 4), want, "status {kind}");
+    }
+}
+
+#[test]
+fn when_both_are_on_the_stronger_one_decides_and_a_tie_is_fire() {
+    for (burning, corroding, want) in [
+        (255u8, 100u8, DEATH_BURNED),
+        (100, 255, DEATH_MELTED),
+        (200, 200, DEATH_BURNED),
+    ] {
+        let mut w = splash(harm(
+            0,
+            [
+                hit(STATUS_BURNING, burning, 255),
+                hit(STATUS_CORRODING, corroding, 255),
+            ],
+        ));
+        // Until they go down, before they are back.
+        for _ in 0..(30 * 60) {
+            wait(&mut w, 1);
+            if hp(&w, 4) == 0 {
+                break;
+            }
+        }
+        assert_eq!(hp(&w, 4), 0);
+        assert_eq!(
+            death_of(&w, 4),
+            want,
+            "burning {burning}, corroding {corroding}"
+        );
+    }
+}
+
+#[test]
+fn a_gas_leaves_a_cloud_that_keeps_its_statuses_on_for_four_seconds() {
+    // One second of choking, put on at the burst.
+    let mut w = burst_with(gas(), harm(0, [hit(STATUS_CHOKING, 255, 10), NO_STATUS]));
+    assert_eq!(w.cloud_count(), 1);
+    assert_ne!(statuses_of(&w, 4) & status_bit(STATUS_CHOKING), 0);
+    // Without the cloud it would be over in 60 ticks. With it, it is renewed every half second.
+    wait(&mut w, 150);
+    assert_ne!(
+        statuses_of(&w, 4) & status_bit(STATUS_CHOKING),
+        0,
+        "2.5 s on, still choking"
+    );
+    assert_eq!(w.cloud_count(), 1);
+    wait(&mut w, CLOUD_TICKS as u32 - 150 + 5);
+    assert_eq!(w.cloud_count(), 0, "the cloud is gone after 4 s");
+    wait(&mut w, 70);
+    assert_eq!(
+        statuses_of(&w, 4) & status_bit(STATUS_CHOKING),
+        0,
+        "and the status runs out"
+    );
+    assert_eq!(CLOUD_PERIOD_TICKS, 30);
+}
+
+#[test]
+fn a_cloud_reaches_a_player_who_walks_into_it_and_not_one_who_stays_out() {
+    let mut w = burst_with(gas(), harm(0, [hit(STATUS_CHOKING, 255, 10), NO_STATUS]));
+    assert_eq!(
+        statuses_of(&w, 0) & status_bit(STATUS_CHOKING),
+        0,
+        "the thrower is 2.4 m away"
+    );
+    wait(&mut w, 60);
+    assert_eq!(
+        statuses_of(&w, 0) & status_bit(STATUS_CHOKING),
+        0,
+        "and stays out of it"
+    );
+    // Player 0 walks toward the cloud, 2.4 m at 3.2 m a second, and is reached.
+    let walk = Command::Input {
+        forward: 127,
+        strafe: 0,
+        yaw_q: 0,
+        buttons: 0,
+    };
+    for _ in 0..50 {
+        w.step(&[(0, walk.clone()), (4, stand(32_768))]);
+    }
+    for _ in 0..30 {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+    }
+    assert_ne!(
+        statuses_of(&w, 0) & status_bit(STATUS_CHOKING),
+        0,
+        "in the cloud, the thrower too"
+    );
+}
+
+#[test]
+fn a_cloud_does_not_reach_a_player_who_is_knocked_out() {
+    // A gas with a status of 25 seconds bursts on player 4, who is then knocked out while the cloud is still there. It goes on
+    // for a while after that, and had it put the status on a player who is down, they would still have it when they came back.
+    let mut w = burst_with(gas(), harm(0, [hit(STATUS_CHOKING, 255, 250), NO_STATUS]));
+    assert_ne!(
+        statuses_of(&w, 4) & status_bit(STATUS_CHOKING),
+        0,
+        "choking in the cloud"
+    );
+    hit_times(&mut w, 5);
+    assert_eq!(hp(&w, 4), 0);
+    assert!(
+        w.cloud_count() > 0,
+        "the cloud is still there when they go down"
+    );
+    let mut came_back = false;
+    for _ in 0..(RESPAWN_TICKS as u32 + 40) {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        assert_eq!(
+            statuses_of(&w, 4),
+            0,
+            "none while down, and none when they come back to their spawn point"
+        );
+        came_back |= hp(&w, 4) > 0;
+    }
+    assert!(came_back);
+}
+
+#[test]
+fn only_so_many_clouds_stay_and_the_newest_take_the_place_of_the_oldest() {
+    let gas_throw = Command::Throw {
+        slot: 0,
+        burst: gas(),
+        harm: harm(0, [hit(STATUS_CHOKING, 255, 10), NO_STATUS]),
+        recipe: simple_recipe(),
+        dir: [0, 0, -1000],
+        power: 60,
+    };
+    // How many ticks after the throw the cloud is there.
+    let mut control = face_off();
+    control.step(&[(0, gas_throw.clone()), (4, stand(32_768))]);
+    let mut flight = 0;
+    while control.cloud_count() == 0 {
+        control.step(&[(0, stand(0)), (4, stand(32_768))]);
+        flight += 1;
+        assert!(flight < 300, "the balloon never burst");
+    }
+    // Seven gas balloons, 20 ticks apart, so that seven are there at once if they are let be. A cloud lasts 240 ticks.
+    let mut w = face_off();
+    let mut tick = 0u32;
+    for _ in 0..(MAX_CLOUDS + 1) {
+        w.step(&[(0, gas_throw.clone()), (4, stand(32_768))]);
+        tick += 1;
+        for _ in 0..19 {
+            w.step(&[(0, stand(0)), (4, stand(32_768))]);
+            tick += 1;
+            assert!(
+                w.cloud_count() <= MAX_CLOUDS,
+                "never more than {MAX_CLOUDS}"
+            );
+        }
+    }
+    assert_eq!(
+        w.cloud_count(),
+        MAX_CLOUDS,
+        "six stay when seven have burst"
+    );
+    // The seventh took the place of the first. Then the first to run out is the second, which burst 20 ticks after the
+    // first did. Had the newest of the six been replaced instead, the first would run out 20 ticks sooner.
+    while w.cloud_count() == MAX_CLOUDS {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        tick += 1;
+        assert!(tick < 1000);
+    }
+    let second_burst = 20 + flight;
+    assert!(
+        tick.abs_diff(second_burst + CLOUD_TICKS as u32) <= 2,
+        "the first cloud to go did so at tick {tick}, the second burst at {second_burst}"
+    );
+}
+
+#[test]
+fn a_balloon_that_is_not_a_gas_leaves_no_cloud() {
+    let w = splash(harm(30, [hit(STATUS_CHOKING, 255, 10), NO_STATUS]));
+    assert_eq!(w.cloud_count(), 0);
+    let blast = burst_with(
+        tv_proto::BurstClass { state: 1, kind: 6 },
+        harm(30, [hit(STATUS_CHOKING, 255, 10), NO_STATUS]),
+    );
+    assert_eq!(blast.cloud_count(), 0);
+}
+
+#[test]
+fn the_state_hash_sees_how_a_player_was_knocked_out() {
+    let a = splash(lethal(DEATH_MELTED));
+    let b = splash(lethal(DEATH_BURNED));
+    assert_eq!(hp(&a, 4), 0);
+    assert_ne!(a.state_hash(), b.state_hash(), "the way of dying");
+}
+
+/// How many of `ticks` ticks, in a cloud whose statuses last 0.2 s, player 4 is choking.
+fn choking_ticks_in_cloud(ticks: u32) -> u32 {
+    let mut w = burst_with(gas(), harm(0, [hit(STATUS_CHOKING, 255, 2), NO_STATUS]));
+    let mut n = 0;
+    for _ in 0..ticks {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        if statuses_of(&w, 4) & status_bit(STATUS_CHOKING) != 0 {
+            n += 1;
+        }
+    }
+    n
+}
+
+#[test]
+fn a_cloud_puts_its_statuses_on_every_half_second_and_not_every_tick() {
+    // 0.2 s is 12 ticks, so in the 180 ticks that are left of the cloud the player chokes 12 of every 30: 72 and some.
+    let n = choking_ticks_in_cloud(150);
+    assert!((50..=70).contains(&n), "{n} of 150 ticks");
+}
+
+/// The radius of the burst of a gas balloon at player 4, in metres, and where along z it burst, from the event.
+fn gas_burst() -> (f32, f32) {
+    let mut w = face_off();
+    w.step(&[(
+        0,
+        Command::Throw {
+            slot: 0,
+            burst: gas(),
+            harm: harm(0, [hit(STATUS_CHOKING, 255, 2), NO_STATUS]),
+            recipe: simple_recipe(),
+            dir: [0, 0, -1000],
+            power: 60,
+        },
+    )]);
+    for _ in 0..120 {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        if let Some(Event::Detonate {
+            radius_mm, pos_mm, ..
+        }) = w.drain_events().into_iter().next()
+        {
+            return (radius_mm as f32 / 1000.0, pos_mm[2] as f32 / 1000.0);
+        }
+    }
+    panic!("no burst");
+}
+
+/// Whether player 0, standing `apart` metres from the place the gas burst, on the side it came from, is put to choking.
+fn reached_at(burst_z: f32, apart: f32) -> bool {
+    let mut w = burst_with(gas(), harm(0, [hit(STATUS_CHOKING, 255, 2), NO_STATUS]));
+    // Player 0 starts at z = 1.2 m and walks toward the cloud until it is `apart` from it.
+    let walk_ticks = ((1.2 - (burst_z + apart)) / (WALK_SPEED_MS * tv_sim::DT)).round() as u32;
+    let walk = Command::Input {
+        forward: 127,
+        strafe: 0,
+        yaw_q: 0,
+        buttons: 0,
+    };
+    for _ in 0..walk_ticks {
+        w.step(&[(0, walk.clone()), (4, stand(32_768))]);
+    }
+    let mut choked = false;
+    for _ in 0..70 {
+        w.step(&[(0, stand(0)), (4, stand(32_768))]);
+        choked |= statuses_of(&w, 0) & status_bit(STATUS_CHOKING) != 0;
+    }
+    choked
+}
+
+#[test]
+fn a_cloud_reaches_as_far_as_the_balloon_burst_and_no_farther() {
+    let (reach, burst_z) = gas_burst();
+    assert!(reach > 0.3 && reach < 1.0, "reach is {reach} m");
+    // The reach is to the body and not the middle of it, which is a body's radius, 0.3 m, farther.
+    assert!(reached_at(burst_z, 0.0), "at the middle of it");
+    assert!(
+        reached_at(burst_z, reach + 0.2),
+        "a body's width past the reach, with the body still in it"
+    );
+    assert!(
+        !reached_at(burst_z, reach + 0.6),
+        "and out of it when the body is clear"
     );
 }

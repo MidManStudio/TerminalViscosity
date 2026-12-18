@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define TV_ABI_VERSION 7u
+#define TV_ABI_VERSION 8u
 
 #define TV_OK 0
 #define TV_ERR_NULL -1
@@ -23,6 +23,9 @@ extern "C" {
 
 #define TV_CHAMBER_SIZE 4u
 #define TV_BALLOON_VIEW_SIZE 28u
+/* How many ticks a cloud of gas stays where it burst. */
+uint32_t tv_cloud_ticks(void);
+
 #define TV_PLAYER_VIEW_SIZE 24u
 #define TV_BUTTON_JUMP 1u
 #define TV_BUTTON_JET 2u
@@ -48,6 +51,7 @@ typedef struct TvStatusHit {
 typedef struct TvHarm {
     uint8_t damage;
     uint8_t volatility_q;
+    uint8_t death; /* 0 none, 1 soaked, 2 melted, 3 burned, 4 blown, 5 suffocated */
     TvStatusHit statuses[2];
 } TvHarm;
 
@@ -74,7 +78,8 @@ typedef struct TvPlayerView {
     uint8_t moves;
     uint8_t fuel_q;
     uint8_t dash_q;
-    uint16_t reserved;
+    uint8_t death; /* how a knocked-out player was knocked out, as in TvHarm, and 0 while standing */
+    uint8_t reserved;
     int32_t pos_mm[3];
     int32_t yaw_mrad;
 } TvPlayerView;

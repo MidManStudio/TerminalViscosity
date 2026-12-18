@@ -303,7 +303,7 @@ a_compound_can_be_lit_at_its_flash_point_and_not_below_it :: proc(t: ^testing.T)
 the_harm_in_a_throw_is_what_the_pages_say_for_each_compound_on_its_own :: proc(t: ^testing.T) {
 	water := pure_mix(.Water)
 	testing.expect_value(t, throw_harm_of(&water), PLAIN_HARM)
-	testing.expect_value(t, PLAIN_HARM, Throw_Harm{damage = 20})
+	testing.expect_value(t, PLAIN_HARM, Throw_Harm{damage = 20, death = u8(Death.Soaked)})
 	// Sulfuric acid: 70 hit points, corroding at 0.6 for 6 seconds. It cannot be lit, so it is not volatile.
 	acid := pure_mix(.Sulfuric_Acid)
 	harm := throw_harm_of(&acid)
@@ -311,12 +311,14 @@ the_harm_in_a_throw_is_what_the_pages_say_for_each_compound_on_its_own :: proc(t
 	testing.expect_value(t, harm.volatility_q, u8(0))
 	testing.expect_value(t, harm.statuses[0], Throw_Status{.Corroding, 153, 60})
 	testing.expect_value(t, harm.statuses[1], Throw_Status{})
+	testing.expect_value(t, harm.death, u8(Death.Melted)) // an acid melts the player it knocks out
 	// Ether: 45, drowsy at 0.6 for 6 seconds, and 0.8 volatile.
 	ether := pure_mix(.Diethyl_Ether)
 	harm = throw_harm_of(&ether)
 	testing.expect_value(t, harm.damage, u8(45))
 	testing.expect_value(t, harm.volatility_q, u8(204))
 	testing.expect_value(t, harm.statuses[0], Throw_Status{.Drowsy, 153, 60})
+	testing.expect_value(t, harm.death, u8(Death.Burned))
 	// Chlorine: 65, choking at 0.8 for 6 seconds.
 	cl := pure_mix(.Chlorine)
 	harm = throw_harm_of(&cl)

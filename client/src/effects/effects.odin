@@ -273,6 +273,11 @@ exhaust :: proc(e: ^Effects, at: Vec3) {
 	}
 }
 
+// Fire on a burning body at `at`: a flame that rises and shrinks as it goes, one a call.
+flame :: proc(e: ^Effects, at: Vec3) {
+	spawn(e, {kind = .Fire, pos = at + Vec3{range(e, -0.15, 0.15), 0, range(e, -0.15, 0.15)}, vel = {range(e, -0.2, 0.2), range(e, 0.8, 1.6), range(e, -0.2, 0.2)}, color = {1, 0.55, 0.15}, life = range(e, 0.35, 0.7), size = 0.1, grow = -0.1, gravity = 0, drag = 0.3, floor = at.y - 5})
+}
+
 // A small steady shake of the view, for a machine that is running. It only ever
 // raises the shake, so a blast is not made weaker by it.
 rumble :: proc(e: ^Effects, amount: f32) {

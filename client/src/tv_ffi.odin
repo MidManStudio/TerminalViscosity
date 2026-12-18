@@ -8,7 +8,7 @@ package main
 // Bindings for crates/tv_ffi/include/tv.h. Keep the two in step, and bump
 // TV_ABI_VERSION on both sides together.
 
-TV_ABI_VERSION :: 7
+TV_ABI_VERSION :: 8
 
 // The bits of the buttons byte of an input, tv_proto::BUTTON_JUMP and the others. A dash is one event: its bit is
 // held for a single tick.
@@ -80,6 +80,7 @@ TvStatusHit :: struct {
 TvHarm :: struct {
 	damage:       u8,
 	volatility_q: u8,
+	death:        u8, // how it kills a player whose last hit points it takes: 0 none, 1 soaked, 2 melted, 3 burned, 4 blown, 5 suffocated
 	statuses:     [2]TvStatusHit,
 }
 TvPlayerView :: struct {
@@ -89,7 +90,8 @@ TvPlayerView :: struct {
 	moves:    u8, // what the jetpack and legs do: TV_MOVE_JETTING and TV_MOVE_DASHING
 	fuel_q:   u8, // the jetpack's fuel, 0 empty to 255 full
 	dash_q:   u8, // the wait for the next dash, 255 just dashed down to 0 ready
-	reserved: u16,
+	death:    u8, // how a knocked-out player was knocked out, as in TvHarm, and 0 while standing
+	reserved: u8,
 	pos_mm:   [3]i32,
 	yaw_mrad: i32,
 }
@@ -120,6 +122,7 @@ foreign tv {
 	tv_sizeof_player_view :: proc() -> u32 ---
 	tv_arena_radius_mm :: proc() -> u32 ---
 	tv_max_health :: proc() -> u32 ---
+	tv_cloud_ticks :: proc() -> u32 --- // how many ticks a cloud of gas stays where it burst
 	tv_burst_state_count :: proc() -> u32 ---
 	tv_burst_kind_count :: proc() -> u32 ---
 

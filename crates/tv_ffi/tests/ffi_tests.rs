@@ -737,6 +737,7 @@ fn the_harm_of_a_balloon_reaches_the_player_it_hits_as_hit_points_and_a_status()
     let harm = TvHarm {
         damage: 45,
         volatility_q: 0,
+        death: 0,
         statuses: [
             TvStatusHit {
                 kind: 1,
@@ -785,6 +786,7 @@ fn the_encoder_refuses_a_status_that_does_not_exist_and_a_missing_harm() {
         let harm = TvHarm {
             damage: 20,
             volatility_q: 0,
+            death: 0,
             statuses: [
                 TvStatusHit {
                     kind,
@@ -836,14 +838,83 @@ fn the_encoder_refuses_a_status_that_does_not_exist_and_a_missing_harm() {
 #[test]
 fn the_structs_of_harm_have_the_sizes_the_header_says() {
     assert_eq!(std::mem::size_of::<TvStatusHit>(), 3);
-    assert_eq!(std::mem::size_of::<TvHarm>(), 8);
-    assert_eq!(tv_sizeof_harm(), 8);
+    assert_eq!(std::mem::size_of::<TvHarm>(), 9);
+    assert_eq!(tv_sizeof_harm(), 9);
     assert_eq!(std::mem::size_of::<TvPlayerView>(), 24);
     let header = include_str!("../include/tv.h");
+    assert!(header.contains("uint8_t volatility_q;\n    uint8_t death;"));
     assert!(header.contains("TvStatusHit statuses[2];"));
     assert!(header.contains("uint32_t tv_sizeof_harm(void);"));
     assert!(header.contains(
-        "uint8_t statuses;\n    uint8_t moves;\n    uint8_t fuel_q;\n    uint8_t dash_q;\n    uint16_t reserved;\n    int32_t pos_mm[3];"
+        "uint8_t statuses;\n    uint8_t moves;\n    uint8_t fuel_q;\n    uint8_t dash_q;\n    uint8_t death;"
     ));
-    assert!(header.contains("#define TV_ABI_VERSION 7u"));
+    assert!(header.contains("uint8_t reserved;\n    int32_t pos_mm[3];"));
+    assert!(header.contains("#define TV_ABI_VERSION 8u"));
+}
+
+#[test]
+fn a_cloud_of_gas_stays_for_the_ticks_the_simulation_says() {
+    assert_eq!(tv_cloud_ticks(), 240);
+    assert_eq!(tv_cloud_ticks(), tv_sim::CLOUD_TICKS as u32);
+    let header = include_str!("../include/tv.h");
+    assert!(header.contains("uint32_t tv_cloud_ticks(void);"));
+}
+
+#[test]
+fn a_balloon_that_knocks_a_player_out_tells_the_view_how_it_did_it() {
+    let w = tv_world_new(1);
+    let walk_0 = encode_walk(127, 0, 0);
+    let walk_4 = encode_walk(127, 0, 3142);
+    for _ in 0..240 {
+        // SAFETY: `w` is live and both commands are valid slices.
+        unsafe {
+            assert_eq!(
+                tv_world_submit(w, 0, walk_0.as_ptr(), walk_0.len() as u32),
+                TV_OK
+            );
+            assert_eq!(
+                tv_world_submit(w, 4, walk_4.as_ptr(), walk_4.len() as u32),
+                TV_OK
+            );
+            tv_world_step(w);
+        }
+    }
+    let harm = TvHarm {
+        damage: 255,
+        volatility_q: 0,
+        death: 3,
+        statuses: [
+            TvStatusHit {
+                kind: 1,
+                power_q: 255,
+                tenths: 30,
+            },
+            TvStatusHit::default(),
+        ],
+    };
+    let toss = encode_throw_harm(harm, 0, 0, -1000, 60);
+    // SAFETY: `w` is live and `toss` is a valid slice.
+    unsafe {
+        assert_eq!(
+            tv_world_submit(w, 0, toss.as_ptr(), toss.len() as u32),
+            TV_OK
+        );
+    }
+    for _ in 0..60 {
+        // SAFETY: `w` is live.
+        unsafe { tv_world_step(w) };
+    }
+    let people = players_of(w);
+    let victim = people.iter().find(|p| p.id == 4).unwrap();
+    let thrower = people.iter().find(|p| p.id == 0).unwrap();
+    assert_eq!(victim.hp, 0, "the balloon took every hit point");
+    assert_eq!(victim.death, 3, "burned, as the balloon said");
+    assert_eq!(
+        (thrower.hp, thrower.death),
+        (100, 0),
+        "the thrower is up and has no way of dying"
+    );
+    assert_eq!(victim.reserved, 0);
+    // SAFETY: `w` was created above and is freed exactly once.
+    unsafe { tv_world_free(w) };
 }

@@ -20,7 +20,7 @@ use tv_proto::{
 use tv_sim::{NullChem, World};
 
 /// Bumped whenever any signature or struct layout in `tv.h` changes.
-pub const TV_ABI_VERSION: u32 = 7;
+pub const TV_ABI_VERSION: u32 = 8;
 /// Success.
 pub const TV_OK: i32 = 0;
 /// A required pointer was null.
@@ -71,6 +71,9 @@ pub struct TvHarm {
     pub damage: u8,
     /// 0 to 255 for 0 to 1.
     pub volatility_q: u8,
+    /// How it kills a player whose last hit points it takes: 0 none in particular, 1 soaked, 2 melted, 3 burned,
+    /// 4 blown, 5 suffocated.
+    pub death: u8,
     /// Up to two statuses, the places that are not used having kind 0.
     pub statuses: [TvStatusHit; 2],
 }
@@ -113,8 +116,10 @@ pub struct TvPlayerView {
     pub fuel_q: u8,
     /// How much of the wait before the next dash is left, from 0 (ready) to 255 (just dashed).
     pub dash_q: u8,
+    /// How a knocked-out player was knocked out, 0 to 5 as in `TvHarm`, and 0 while standing.
+    pub death: u8,
     /// Padding, always zero.
-    pub reserved: u16,
+    pub reserved: u8,
     /// Position of the feet in millimetres.
     pub pos_mm: [i32; 3],
     /// Heading in thousandths of a radian, from 0 up to a full turn. Zero faces -z and a
@@ -301,6 +306,7 @@ pub unsafe extern "C" fn tv_encode_throw(
         let harm = Harm {
             damage: h.damage,
             volatility_q: h.volatility_q,
+            death: h.death,
             statuses: h.statuses.map(|s| StatusHit {
                 kind: s.kind,
                 power_q: s.power_q,
@@ -336,6 +342,12 @@ pub unsafe extern "C" fn tv_encode_throw(
             None => TV_ERR_NULL,
         }
     })
+}
+
+/// How many ticks a cloud of gas stays where it burst, `tv_sim::CLOUD_TICKS`, so that the client draws it for as long.
+#[no_mangle]
+pub extern "C" fn tv_cloud_ticks() -> u32 {
+    tv_sim::CLOUD_TICKS as u32
 }
 
 /// The bit of `buttons` for the jump button, `tv_proto::BUTTON_JUMP`.
@@ -605,6 +617,7 @@ pub unsafe extern "C" fn tv_snapshot_decode_players(
                 moves: p.moves,
                 fuel_q: p.fuel_q,
                 dash_q: p.dash_q,
+                death: p.death,
                 reserved: 0,
                 pos_mm: p.pos_mm,
                 yaw_mrad: (q_to_yaw(p.yaw_q) * 1000.0).round() as i32,

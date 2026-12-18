@@ -76,6 +76,16 @@ The owner said the doors looked janky and gave no more. What was found and chang
 - **The leaves were plain slabs, and the open door was a black hole.** A leaf has a plate let into it, a handle by the middle, and a line in the color of the place beyond along the edge where the two meet. The back of the vestibule is lit dimly in that color.
 - **Open.** Whether the sign over a door should say where it goes (it is a glowing bar, and the name is on the screen when a door is near). Whether a door should open for a player coming fast, or only one walking at it. Whether the leaves should swing. Sound.
 
+### Deaths and clouds of gas (see `death.odin`, `fall.odin` and `scene_arena.odin` in `client/docs/client.md`, and `world.rs` in the simulation's notes)
+
+The owner chose death effects and gas clouds as the next piece. His notes describe two ways of dying: an acid melts the player, and an exothermic balloon catches them on fire. The rest are guesses.
+
+- **How a player is knocked out.** The world says how: the death of the balloon that took the last hit points, from the compound that does the most of the damage, or burned or melted when the burning or the corroding did it, whichever was stronger and fire for a tie. It is in the snapshot while the player is down.
+- **What it looks like.** Melted: the body squashes down and spreads over 1.6 s, green bubbles come off it, and a green puddle is left on the floor for 4 s from the start. Burned: it falls over backward in 0.5 s and lies there on fire until 2.5 s. Suffocated: the same with sickly fumes. Soaked and blown: the same, with a splash or a puff of dust at the start. None in particular: the same fall. After 2.5 s the body is gone. A player who is up again at 3 s does not have the puddle taken away.
+- **The player's own death** is not shown, since the camera is the player's eyes. Whether it should be is open.
+- **Clouds of gas.** A gas stays where it burst, as wide as it reached, for 4 s, and every half second puts its statuses on every player inside it who is not knocked out. The thrower is reached too, which was assumed. A cloud does not move, thin or block the view, and at most 6 stay. Smoke that hides things, a flood and confusion need statuses that do not exist yet.
+- **Open.** What the ways of dying not described should look like, and whether the thrower should be spared. How long a cloud should stay and how often it acts. Whether a cloud should thin at its edge. Whether a body should get up again after a melt, or leave something to be cleaned up. A death for the local player.
+
 ### The basket (see `basket.odin` and `arena_view.odin` in `client/docs/client.md`)
 
 The design says the player carries a basket of balloons in the left hand. Nothing else was said, so the first one is the smallest that shows it.
