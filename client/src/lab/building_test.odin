@@ -341,7 +341,7 @@ every_place_but_the_labs_furniture_is_built_with_its_walls_and_doorways :: proc(
 		testing.expectf(t, l.box_count > 20 && l.box_count < MAX_BOXES / 2, "%v has %d boxes", p, l.box_count)
 		testing.expectf(t, l.walk == place_walk(s), "%v: the floor that can be walked on is its own", p)
 		if p != .Lab {
-			testing.expectf(t, l.collider_count == 0, "%v has nothing to walk round", p)
+			testing.expectf(t, l.collider_count == (p == .Broker ? 1 : 0), "%v has %d things to walk round", p, l.collider_count)
 			x, z, yaw := door_arrival(p, 0)
 			testing.expectf(t, l.spawn.x == x && l.spawn.z == z && l.spawn_yaw == yaw, "%v: the player starts at door 0", p)
 		}
@@ -477,4 +477,40 @@ the_back_of_every_vestibule_is_lit_dimly_in_the_color_of_the_place_it_goes_to ::
 		}
 		testing.expectf(t, found == 1, "door %d: %d boxes lit in %v", i, found, want)
 	}
+}
+
+@(test)
+the_broker_room_has_a_counter_that_blocks_and_a_board_on_the_north_wall_and_the_way_in_is_clear :: proc(t: ^testing.T) {
+	l: Layout
+	build_place(&l, .Broker)
+	shape := place_shape(.Broker)
+	testing.expect_value(t, l.collider_count, 1)
+	testing.expect_value(t, l.colliders[0], BROKER_COUNTER)
+	// The player comes in at the south door and is not inside the counter, nor is the straight way north from there.
+	x, z, _ := door_arrival(.Broker, 0)
+	inside :: proc(r: Rect, x, z: f32) -> bool {
+		return x > r.min_x && x < r.max_x && z > r.min_z && z < r.max_z
+	}
+	testing.expect(t, !inside(BROKER_COUNTER, x, z), "the arrival is clear of the counter")
+	testing.expect(t, !inside(BROKER_COUNTER, 0, 0), "and the middle of the room")
+	testing.expect(t, BROKER_COUNTER.min_x > 0.5, "the way north from the door is open")
+	testing.expect(t, BROKER_COUNTER.min_x > -shape.half_w && BROKER_COUNTER.max_x < shape.half_w, "inside the room, sideways")
+	testing.expect(t, BROKER_COUNTER.min_z > -shape.half_d && BROKER_COUNTER.max_z < shape.half_d, "inside the room, northward")
+	lo, hi := broker_counter_box()
+	testing.expect_value(t, lo, [3]f32{0.8, 0, -3.6})
+	testing.expect_value(t, hi, [3]f32{3.8, COUNTER_HEIGHT, -2.7})
+	// The board is a panel on the north wall, to the left of the way in, above the head of a short player's reach and
+	// below the ceiling.
+	blo, bhi := broker_board_box()
+	testing.expect(t, abs(blo.x - -3.7) < 1e-4 && abs(bhi.x - -1.3) < 1e-4, "2.4 wide, centred on -2.5")
+	testing.expect(t, abs(blo.y - 1.1) < 1e-4 && abs(bhi.y - 2.3) < 1e-4, "1.2 high, from 1.1 to 2.3")
+	testing.expect(t, bhi.z <= -shape.half_d + 0.12 && blo.z >= -shape.half_d, "on the north wall")
+	testing.expect(t, bhi.y < shape.height, "below the ceiling")
+	testing.expect(t, bhi.x < BROKER_COUNTER.min_x, "the board is beside the counter and not behind it")
+	// The other rooms have none of it, and the broker's has six more boxes than a room of the same size: the counter's
+	// three, the plate on it, the board and the edge of the board.
+	other: Layout
+	build_place(&other, .Shop)
+	testing.expect_value(t, other.collider_count, 0)
+	testing.expect_value(t, l.box_count, other.box_count + 6)
 }

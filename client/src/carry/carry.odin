@@ -407,6 +407,12 @@ release :: proc(props: ^Props) {
 	props.pouring = false
 }
 
+// Where the middle of a held vessel is when the player carries it upright: ahead of the eyes, to the right and a little
+// down.
+hold_point :: proc(v: View) -> Vec3 {
+	return v.eye - v.back * HOLD_AHEAD + v.right * HOLD_RIGHT - v.up * HOLD_DOWN
+}
+
 // Puts the held prop at the hold point in front of the eyes, tilted as far as
 // it is, then keeps it out of the walls and the counters: inside the room, and
 // never lower than the counter top when any of it is over a counter. It tips
@@ -417,7 +423,7 @@ hold :: proc(pr: ^Prop, l: ^lab.Layout, v: View, yaw: f32) {
 	half := d.height * 0.5
 	reach_y := half * abs(cos_t) + d.radius * abs(sin_t) // how far it reaches up and down from its middle
 	reach_xz := half * abs(sin_t) + d.radius * abs(cos_t) // and sideways
-	centre := v.eye - v.back * HOLD_AHEAD + v.right * HOLD_RIGHT - v.up * HOLD_DOWN
+	centre := hold_point(v)
 	limit_x := lab.ROOM_W * 0.5 - reach_xz
 	limit_z := lab.ROOM_D * 0.5 - reach_xz
 	centre.x = clamp(centre.x, -limit_x, limit_x)
@@ -428,6 +434,39 @@ hold :: proc(pr: ^Prop, l: ^lab.Layout, v: View, yaw: f32) {
 	pr.pos = centre - axis * half
 	pr.yaw = yaw
 	pr.vy = 0
+}
+
+// Puts a vessel that is carried through the building in the hands, upright, at the hold point and not tilted. Outside the
+// lab there are no counters to keep it above and the rooms are not the size of the lab, so nothing keeps it in.
+hold_free :: proc(pr: ^Prop, v: View, yaw: f32) {
+	pr.tilt = 0
+	pr.pos = hold_point(v) - Vec3{0, kind_dims(pr.kind).height * 0.5, 0}
+	pr.yaw = yaw
+	pr.vy = 0
+}
+
+// Takes the held vessel out of the list to carry it through a door, upright. False if the hands are empty.
+take_held :: proc(props: ^Props) -> (pr: Prop, ok: bool) {
+	if props.held == -1 {
+		return
+	}
+	pr = props.items[props.held]
+	pr.tilt = 0
+	pr.vy = 0
+	props_remove(props, props.held)
+	props.pouring = false
+	return pr, true
+}
+
+// Puts a vessel that was carried in through a door into the hands. False if the hands are full or the list is.
+give_held :: proc(props: ^Props, pr: Prop) -> bool {
+	if props.held != -1 || props.count == MAX_PROPS {
+		return false
+	}
+	props.items[props.count] = pr
+	props.held = props.count
+	props.count += 1
+	return true
 }
 
 // Lets a prop that is not held fall until it stands on a counter, the floor, the plate of the

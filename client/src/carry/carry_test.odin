@@ -1085,3 +1085,74 @@ a_pour_from_high_over_the_floor_has_its_box_in_the_air_and_drops_fall_out :: pro
 	}
 	testing.expect_value(t, s.st.sim.count, 0)
 }
+
+@(test)
+a_held_vessel_goes_out_of_the_hands_for_a_door_and_comes_back_as_it_was :: proc(t: ^testing.T) {
+	props: Props
+	props_init(&props)
+	_, none := take_held(&props)
+	testing.expect(t, !none, "nothing in the hands")
+	for i in 0 ..< 3 {
+		pr := Prop {
+			kind = .Flask,
+		}
+		fill_with(&pr.mix, u16(chemistry.Id.Ethanol), f32(100 + i))
+		props.items[props.count] = pr
+		props.count += 1
+	}
+	props.held = 1
+	props.items[1].tilt = 1.5
+	props.items[1].vy = 2
+	props.pouring = true
+	out, ok := take_held(&props)
+	testing.expect(t, ok, "taken")
+	testing.expect_value(t, props.count, 2)
+	testing.expect_value(t, props.held, -1)
+	testing.expect(t, !props.pouring, "not pouring")
+	testing.expect_value(t, out.tilt, f32(0))
+	testing.expect_value(t, out.vy, f32(0))
+	testing.expect(t, near(out.mix.items[0].ml, 101), "the liquid goes with it")
+	testing.expect(t, near(props.items[0].mix.items[0].ml, 100) && near(props.items[1].mix.items[0].ml, 102), "the others stay, in order")
+
+	back := Props{}
+	props_init(&back)
+	back.count = 2 // two vessels already stand on the counters
+	testing.expect(t, give_held(&back, out), "given")
+	testing.expect_value(t, back.count, 3)
+	testing.expect_value(t, back.held, 2)
+	testing.expect_value(t, back.items[2].kind, Kind.Flask)
+	testing.expect(t, near(back.items[2].mix.items[0].ml, 101), "with its liquid")
+	testing.expect(t, !give_held(&back, out), "the hands are full")
+	testing.expect_value(t, back.count, 3)
+
+	full: Props
+	props_init(&full)
+	full.count = MAX_PROPS
+	testing.expect(t, !give_held(&full, out), "the list is full")
+	testing.expect_value(t, full.held, -1)
+}
+
+@(test)
+a_carried_vessel_is_upright_at_the_hold_point_wherever_the_player_is :: proc(t: ^testing.T) {
+	// Far outside the lab, in the hallway, and turned: nothing keeps the vessel in the size of the lab.
+	v := View {
+		eye   = {30, 1.6, 2},
+		right = {0, 0, -1},
+		up    = {0, 1, 0},
+		back  = {1, 0, 0},
+	}
+	pr := Prop {
+		kind = .Bottle,
+		tilt = 1,
+		vy   = 3,
+	}
+	hold_free(&pr, v, 1.25)
+	d := kind_dims(.Bottle)
+	centre := hold_point(v)
+	testing.expect(t, near(centre.x, 30 - 0.55) && near(centre.y, 1.6 - 0.20) && near(centre.z, 2 - 0.17), "the hold point: ahead, right and down of the eye")
+	testing.expect(t, near(pr.pos.x, centre.x) && near(pr.pos.z, centre.z), "above its base")
+	testing.expect(t, near(pr.pos.y, centre.y - d.height * 0.5), "the middle of it is at the hold point")
+	testing.expect_value(t, pr.tilt, f32(0))
+	testing.expect_value(t, pr.vy, f32(0))
+	testing.expect_value(t, pr.yaw, f32(1.25))
+}

@@ -6,6 +6,8 @@
 package main
 
 import "carry"
+import "core:fmt"
+import "economy"
 import "lab"
 import rl "vendor:raylib"
 import "store"
@@ -52,6 +54,18 @@ Game :: struct {
 	fade_phase: Fade_Phase,
 	fade_to: lab.Place,
 	lab_memory: ^Lab_Memory, // the lab as the player left it, while they are in the rest of the building
+	econ: economy.Economy, // the player's money and the contract on the board, which outlive every scene
+	carried: carry.Prop, // the vessel in the player's hands while they are out of the lab, when `has_carried`
+	has_carried: bool,
+	notice: [64]u8, // a line for the top left corner, such as that a contract ran out
+	notice_timer: f32,
+}
+
+// Puts a line in the top left corner for a few seconds.
+game_notice :: proc(game: ^Game, format: string, args: ..any) {
+	line := fmt.bprintf(game.notice[:len(game.notice) - 1], format, ..args)
+	game.notice[len(line)] = 0
+	game.notice_timer = 4
 }
 
 // The door that a player comes out of in the place they are going to. It is read by the scene of that place when it

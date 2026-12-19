@@ -5,6 +5,9 @@
 
 package main
 
+import "carry"
+import "core:fmt"
+import "economy"
 import "lab"
 import rl "vendor:raylib"
 import "vendor:raylib/rlgl"
@@ -22,6 +25,14 @@ Place_State :: struct {
 	controls: Controls,
 	doors:    Door_Anims, // how far open each door is
 	through:  int, // the door the player has walked into and is going through, or -1
+	props:    carry.Props, // the vessel that the player carries through the building, at most one, and the same one as `game.carried`
+	hands:    carry.Hands,
+	meshes:   Prop_Meshes, // what a vessel and the hands are drawn from, made only while a vessel is carried
+	carrying: bool, // whether a vessel is in the hands
+	spot:     carry.Broker_Spot, // in the broker's room, what the crosshair is on
+	plan:     carry.Broker_Plan, // and what the grab button would do there
+	toast:    [64]u8,
+	toast_timer: f32,
 }
 
 hallway_load :: proc(game: ^Game) -> rawptr {
@@ -53,6 +64,11 @@ place_load :: proc(game: ^Game, p: lab.Place) -> rawptr {
 		ps.player.x, ps.player.z, ps.player.yaw = x, z, yaw
 	}
 	ps.doors = doors_anim_start(p, ps.player.x, ps.player.z)
+	carry.props_init(&ps.props)
+	if game.has_carried && carry.give_held(&ps.props, game.carried) {
+		prop_meshes_init(&ps.meshes)
+		ps.carrying = true
+	}
 	shader, ok := load_lab_shader()
 	lab_mesh_init(&ps.mesh, &ps.layout, shader, ok)
 	pointers: Pointers
@@ -65,18 +81,25 @@ place_load :: proc(game: ^Game, p: lab.Place) -> rawptr {
 place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	ps := cast(^Place_State)state
 	doors_anim_step(&ps.doors, ps.place, ps.player.x, ps.player.z, dt)
+	ps.toast_timer = max(ps.toast_timer - dt, 0)
 	if game_door_busy(game) {
 		// On the way through a door: the player walks on through it while the screen goes black, and does nothing else.
 		if ps.through >= 0 {
 			shape := lab.place_shape(ps.place)
 			ps.player.x, ps.player.z = lab.door_walk_through(shape, shape.doors[ps.through], ps.player.x, ps.player.z, lab.DOOR_WALK_MS * dt)
 		}
+		place_hold(ps, dt)
 		return
 	}
 	w, h := f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())
 	pointers: Pointers
 	platform_pointers(&pointers)
-	controls_update(&ps.controls, &pointers, w, h, [][4]f32{})
+	buttons: [1][4]f32
+	button_count := 0
+	if ps.place == .Broker {
+		buttons[0], button_count = grab_button(w, h), 1 // the one button of the broker's room
+	}
+	controls_update(&ps.controls, &pointers, w, h, buttons[:button_count])
 	delta := ps.controls.look_delta
 	lab.player_look(&ps.player, delta.x * LOOK_SPEED, -delta.y * LOOK_SPEED)
 	push := [2]f32{ps.controls.stick.x, -ps.controls.stick.y}
@@ -98,11 +121,57 @@ place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	right := lab.player_flat_right(&ps.player)
 	lab.player_move(&ps.player, &ps.layout, right * push.x + forward * push.y, dt)
 	lab.player_update_air(&ps.player, dt)
+	place_hold(ps, dt)
+	if ps.place == .Broker {
+		ps.spot = carry.broker_aim(carry.view_of(&ps.player))
+		ps.plan = carry.broker_plan(&game.econ, &ps.props, ps.spot)
+		grab := button_pressed(&ps.controls, 0)
+		when ODIN_PLATFORM_SUBTARGET != .Android {
+			grab = grab || rl.IsKeyPressed(.E)
+		}
+		if grab {
+			place_broker_done(game, ps, carry.broker_use(&game.econ, &ps.props, ps.spot))
+		}
+	}
 	shape := lab.place_shape(ps.place)
 	if i, hit := lab.door_hit(shape, ps.player.x, ps.player.z); hit {
 		d := shape.doors[i]
 		ps.through = i
 		game_go_door(game, d.to, d.arrives)
+	}
+}
+
+// Keeps the vessel that is carried in the hands, in front of the eyes, and the hands round it.
+place_hold :: proc(ps: ^Place_State, dt: f32) {
+	if !ps.carrying {
+		return
+	}
+	carry.hold_free(&ps.props.items[0], carry.view_of(&ps.player), ps.player.yaw)
+	carry.hands_update(&ps.hands, .Holding, dt)
+}
+
+place_toast :: proc(ps: ^Place_State, format: string, args: ..any) {
+	line := fmt.bprintf(ps.toast[:len(ps.toast) - 1], format, ..args)
+	ps.toast[len(line)] = 0
+	ps.toast_timer = 3.5
+}
+
+// After the grab button did something in the broker's room: the money and the clock are written, the vessel that is
+// carried is the one that was emptied, and a line says what was done.
+place_broker_done :: proc(game: ^Game, ps: ^Place_State, done: carry.Broker_Plan) {
+	switch done.action {
+	case .Accept:
+		place_toast(ps, "contract taken, %d minutes", int(economy.CONTRACT_SECONDS / 60))
+	case .Sell:
+		place_toast(ps, "sold for $%d", done.value)
+	case .Deliver:
+		place_toast(ps, "contract delivered, $%d", done.value)
+	case .Nothing, .Taken, .Empty, .Worthless:
+		return
+	}
+	money_save(game)
+	if ps.carrying {
+		game.carried = ps.props.items[0]
 	}
 }
 
@@ -121,6 +190,16 @@ place_draw :: proc(game: ^Game, state: rawptr) {
 	rl.BeginMode3D(camera)
 	lab_mesh_draw(&ps.mesh, camera.position)
 	doors_draw(ps.place, &ps.doors)
+	if ps.carrying {
+		view := carry.view_of(p)
+		grip, radius := carry.grip_of(&ps.props, view)
+		placed: [carry.MAX_HAND_PARTS]carry.Placed
+		count := carry.hands_place(&ps.hands, view, grip, radius, &placed)
+		hands_draw(&ps.meshes, ps.mesh.material, placed[:count])
+		props_draw_caps(&ps.meshes, ps.mesh.material, &ps.props)
+		props_draw_liquids(&ps.meshes, &ps.props, camera.position)
+		props_draw_glass(&ps.meshes, ps.mesh.material, &ps.props, camera.position)
+	}
 	rl.EndMode3D()
 }
 
@@ -129,18 +208,41 @@ place_draw_ui :: proc(game: ^Game, state: rawptr) {
 	w, h := f32(game.screen_w), f32(game.screen_h)
 	size := max(i32(18), game.screen_h / 36)
 	text: cstring = ps.place == .Hallway ? "hallway" : "nothing here yet"
-	if ps.place != .Hallway {
+	if ps.place != .Hallway && ps.place != .Broker {
 		line: [64]u8
 		text = text_in(line[:], "%s: nothing here yet", lab.place_name(ps.place))
+	} else if ps.place == .Broker {
+		text = "broker"
 	}
 	rl.DrawText(text, 20, 20, size, {40, 52, 66, 255})
+	draw_money(game, 20 + size + 8, size)
 	draw_door_hint(w, h, ps.place, ps.player.x, ps.player.z)
+	if ps.place == .Broker {
+		crosshair := carry.State.Idle
+		if ps.spot != .None {
+			crosshair = .Reaching
+		} else if ps.carrying {
+			crosshair = .Holding
+		}
+		draw_crosshair(w, h, crosshair)
+		label_buf: [32]u8
+		label, ready := broker_label(ps.plan, label_buf[:])
+		draw_station_button(w, h, label, ready)
+		if ps.spot == .Board {
+			draw_board_readout(w, h, &game.econ)
+		}
+	}
+	draw_toast(w, h, cstring(raw_data(ps.toast[:])), ps.toast_timer)
 	controls_draw(&ps.controls, w, h)
 }
 
 place_unload :: proc(game: ^Game, state: rawptr) {
 	ps := cast(^Place_State)state
 	rlgl.SetClipPlanes(0.05, 4000)
+	if ps.carrying {
+		game.carried = ps.props.items[0] // what was emptied or not, it goes on with the player
+		prop_meshes_unload(&ps.meshes)
+	}
 	lab_mesh_unload(&ps.mesh)
 	free(ps)
 }

@@ -9,6 +9,7 @@ import rl "vendor:raylib"
 import "carry"
 import "chem"
 import "chemistry"
+import "economy"
 import "inventory"
 import "lab"
 import "core:fmt"
@@ -574,4 +575,84 @@ place_hint :: proc(bp: ^carry.Blueprint) -> string {
 		return "aim at a wall and press place"
 	}
 	return "aim at a counter and press place"
+}
+
+// The money of the player at the top left, from `y` down: the balance, which is red and says "owe" below zero, then,
+// once a contract has been taken, what it asks for and the time left, and then a notice if there is one.
+draw_money :: proc(game: ^Game, y: i32, size: i32) {
+	e := &game.econ
+	buf: [96]u8
+	text: string
+	color := rl.Color{255, 226, 120, 255}
+	if economy.in_debt(e) {
+		text = fmt.bprintf(buf[:95], "owe $%d", -e.balance)
+		color = {255, 110, 100, 255}
+	} else {
+		text = fmt.bprintf(buf[:95], "$%d", e.balance)
+	}
+	buf[len(text)] = 0
+	draw_hud_line(cstring(raw_data(buf[:])), y, size, color)
+	line := y + size + 6
+	if e.contract.state == .Accepted {
+		c := e.contract
+		left := int(c.seconds_left + 0.999)
+		text = fmt.bprintf(buf[:95], "contract: %v %d ml, purity %d%%+, %d:%02d left", chemistry.name_of(c.compound), c.ml, int(c.min_purity * 100 + 0.5), left / 60, left % 60)
+		buf[len(text)] = 0
+		draw_hud_line(cstring(raw_data(buf[:])), line, size, {120, 230, 110, 255})
+		line += size + 6
+	}
+	if game.notice_timer > 0 {
+		draw_hud_line(cstring(raw_data(game.notice[:])), line, size, {255, 255, 255, u8(255 * clamp(game.notice_timer / 0.6, 0, 1))})
+	}
+}
+
+// A line of the top left corner, with a shadow so that it reads on the light lab and on the dark rooms.
+draw_hud_line :: proc(text: cstring, y: i32, size: i32, color: rl.Color) {
+	rl.DrawText(text, 21, y + 1, size, {0, 0, 0, color.a / 2})
+	rl.DrawText(text, 20, y, size, color)
+}
+
+// What the grab button says in the broker's room and whether it is lit, which is known before it is pressed.
+broker_label :: proc(plan: carry.Broker_Plan, buf: []u8) -> (label: cstring, ready: bool) {
+	text: string
+	switch plan.action {
+	case .Nothing:
+		text = "sell"
+	case .Accept:
+		text = "accept"
+	case .Taken:
+		text = "taken"
+	case .Sell:
+		text = fmt.bprintf(buf[:len(buf) - 1], "sell $%d", plan.value)
+	case .Deliver:
+		text = fmt.bprintf(buf[:len(buf) - 1], "deliver $%d", plan.value)
+	case .Empty:
+		text = "no vessel"
+	case .Worthless:
+		text = "no value"
+	}
+	copy(buf[:len(buf) - 1], text)
+	buf[len(text)] = 0
+	return cstring(raw_data(buf)), carry.broker_ready(plan)
+}
+
+// The lines about the contract while the crosshair is on the board: what the buyer asks for, what it pays and when it
+// ends.
+draw_board_readout :: proc(w, h: f32, e: ^economy.Economy) {
+	c := e.contract
+	first, second: [96]u8
+	a := fmt.bprintf(first[:95], "wanted: %d ml of %v, purity %d%% or better", c.ml, chemistry.name_of(c.compound), int(c.min_purity * 100 + 0.5))
+	first[len(a)] = 0
+	b: string
+	if c.state == .Accepted {
+		left := int(c.seconds_left + 0.999)
+		b = fmt.bprintf(second[:95], "pays $%d, taken, %d:%02d left", c.reward, left / 60, left % 60)
+	} else {
+		b = fmt.bprintf(second[:95], "pays $%d, %d minutes once taken", c.reward, int(economy.CONTRACT_SECONDS / 60))
+	}
+	second[len(b)] = 0
+	font := i32(max(f32(16), h * 0.032))
+	y := i32(h * 0.5) + i32(max(f32(30), h * 0.075)) + 24
+	draw_text_centered(cstring(raw_data(first[:])), i32(w * 0.5), y, font, {120, 230, 110, 255})
+	draw_text_centered(cstring(raw_data(second[:])), i32(w * 0.5), y + font + font / 3, font, {120, 230, 110, 255})
 }

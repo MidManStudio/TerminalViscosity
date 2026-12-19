@@ -18,7 +18,7 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 
 **Locked.** The lab is one room of a whole building. The building has futuristic gate doors and corridors, a shop, a firing range or test ground, and a broker. For performance a place exists only while the player is in it, so the building needs culling and loading of places.
 
-**Built.** The building is the lab, a hallway 36 m long and 6 m wide and 4.2 m high, and three empty rooms off the hallway named after the shop, the firing range and the broker. Each is a scene of its own, so each exists only while the player is in it. A door is walked into: its leaves slide apart, easing, over half a second when the player comes within 3 m and shut again when they go past 4 m, and going into its floor takes the screen black for 0.4 s while the player walks on through the doorway, lets the place go, makes the other and brings the screen back over 0.4 s, with the player coming out of the door of the other place that leads back, which is open (`building.odin`). The lab keeps what is on its counters while the player is out through a door. The shop, the range and the broker have nothing in them. Not seen on a phone.
+**Built.** The building is the lab, a hallway 36 m long and 6 m wide and 4.2 m high, and three rooms off the hallway named after the shop, the firing range and the broker. Each is a scene of its own, so each exists only while the player is in it. A door is walked into: its leaves slide apart, easing, over half a second when the player comes within 3 m and shut again when they go past 4 m, and going into its floor takes the screen black for 0.4 s while the player walks on through the doorway, lets the place go, makes the other and brings the screen back over 0.4 s, with the player coming out of the door of the other place that leads back, which is open (`building.odin`). The lab keeps what is on its counters while the player is out through a door. The shop and the range have nothing in them. The broker's room has a counter along its north wall, where a vessel is handed over, and a board beside it, where the contract is posted. A vessel in the hands goes through a door with the player, and is in their hands again on the other side, in the hallway, in the rooms and in the lab. Not seen on a phone.
 
 **Open.** What is in the rooms and what each is for, how big each is, whether a door should be a vestibule that cycles with the load behind it and not a fade, and how much of a room is kept when the player leaves it.
 
@@ -62,7 +62,18 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 - Buyers ask for an amount at a purity by a time, so that selling is a goal and purity matters. The pages already carry purity bands, unlocks, temperatures and catalysts.
 - Bets come in fixed amounts, so they double as brackets, with matches between labs of a similar tier.
 
-**Proposed.** These two wait for the owner's answer.
+**Locked (the owner said each of these in his own words).**
+
+- A knock-out in the lab costs money: the player is healed up and the cost is taken from their account, so that players try to avoid dying or end up in debt.
+- A player in debt can take a loan to buy supplies or to place bets and try to make the money back. Deeper in debt, the player has to sell off lab equipment or the like. The game must never become unplayable from debt, but depth must have consequences.
+- A product goes to the broker by hand: the player carries the vessel through the doors to the broker's room.
+- A contract's deadline is a countdown in real minutes that stops while the game is closed.
+
+**Built (money-1).** A balance that begins at 200 and can go below zero, saved in a file of its own (`tv_money.txt`) and shown at the top left, red and as "owe" below zero. A knock-out in the lab costs 50. The broker's room has a board with one contract on it at a time, which the player accepts, and which starts a clock of 600 s that runs in every scene and stops while the game is closed; a contract that runs out is replaced by the next at no cost. At the counter, the vessel in the player's hands is handed over: the whole of it is taken and the vessel is left empty in their hands. It pays the contract's reward if the contract was accepted and the vessel holds enough of what it asks for, made, at the purity; otherwise it pays the price of the day for what was made, and what was poured from a bottle is worth nothing. The grab button says what it would do and what it would fetch before it is pressed. Two contracts take turns, dilute sulfuric acid and ethyl acetate, and the tests make each from the real reactions. Not seen on a phone.
+
+**Not built.** Loans, selling off equipment, bets and payouts, the shop, prices for the raw chemicals, which are free for now so that making and selling is all profit, a cost for a contract that runs out, and any bill for dying in the arena.
+
+**Proposed.** These two wait for the owner's answer. The sale half of the second is built.
 
 - A won bet has to pay more than the same balloons would sell for, or fighting never pays.
 - The smallest loop to build first is one contract, one sale, one fight with one bet, then back to the lab.

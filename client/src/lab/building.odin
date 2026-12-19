@@ -359,6 +359,36 @@ add_doorway :: proc(l: ^Layout, s: Shape, d: Door) {
 
 // Fills the layout for a place. The lab is `build`. Any other place is a plain room of its shape: a floor, a ceiling,
 // walls with their doors, rows of ceiling lights, and the way the player can walk set to its floor.
+// The broker's room has a counter along its north wall, where a vessel is handed over, and a board on the same wall, to
+// the left of it as the player comes in, where the contract is posted. The counter is a footprint that blocks the player,
+// and the board is a flat panel on the wall.
+BROKER_COUNTER :: Rect{0.8, -3.6, 3.8, -2.7}
+BROKER_BOARD_CENTER :: [3]f32{-2.5, 1.7, -3.94}
+BROKER_BOARD_SIZE :: [3]f32{2.4, 1.2, 0.1}
+
+// The box of the counter, from its low corner to its high one, which the crosshair is tested against.
+broker_counter_box :: proc() -> (lo, hi: [3]f32) {
+	return {BROKER_COUNTER.min_x, 0, BROKER_COUNTER.min_z}, {BROKER_COUNTER.max_x, COUNTER_HEIGHT, BROKER_COUNTER.max_z}
+}
+
+// The box of the board, in the same way.
+broker_board_box :: proc() -> (lo, hi: [3]f32) {
+	half := BROKER_BOARD_SIZE * 0.5
+	return BROKER_BOARD_CENTER - half, BROKER_BOARD_CENTER + half
+}
+
+// What stands in the broker's room: the counter with a glowing plate on it, and the board with a glowing edge.
+add_broker :: proc(l: ^Layout) {
+	add_counter(l, BROKER_COUNTER)
+	cx := (BROKER_COUNTER.min_x + BROKER_COUNTER.max_x) * 0.5
+	cz := (BROKER_COUNTER.min_z + BROKER_COUNTER.max_z) * 0.5
+	green := place_color(.Broker)
+	add_box(l, {cx, COUNTER_HEIGHT + 0.006, cz}, {0.9, 0.012, 0.5}, green, 1)
+	add_box(l, BROKER_BOARD_CENTER, BROKER_BOARD_SIZE, {26, 34, 40, 255}, 0, 0.3)
+	edge := BROKER_BOARD_CENTER + {0, BROKER_BOARD_SIZE.y * 0.5 + 0.03, 0.02}
+	add_box(l, edge, {BROKER_BOARD_SIZE.x + 0.1, 0.06, 0.08}, green, 1)
+}
+
 build_place :: proc(l: ^Layout, p: Place) {
 	if p == .Lab {
 		build(l)
@@ -388,6 +418,9 @@ build_place :: proc(l: ^Layout, p: Place) {
 	// A glowing line down the floor of a hallway, to show which way it goes.
 	if p == .Hallway {
 		add_box(l, {0, 0.005, 0}, {s.half_w * 2 - 0.4, 0.01, 0.06}, COLOR_GLOW, 1)
+	}
+	if p == .Broker {
+		add_broker(l)
 	}
 	l.walk = place_walk(s)
 	x, z, yaw := door_arrival(p, 0)

@@ -132,6 +132,8 @@ run :: proc(opts: Options) {
 
 	// The balloons the player made last time.
 	loadout_load(&game)
+	money_load(&game)
+	defer money_save(&game)
 
 	game_enter(&game, opts.scene)
 	defer game_leave(&game)
@@ -139,6 +141,7 @@ run :: proc(opts: Options) {
 
 	for !rl.WindowShouldClose() {
 		dt := PHYSICS_DT if opts.fixed_step else min(rl.GetFrameTime(), 0.1)
+		game_money_step(&game, dt)
 		scene := scene_procs(game.scene)
 		scene.update(&game, game.state, dt)
 

@@ -14,6 +14,7 @@ import "chemistry"
 import "core:fmt"
 import "core:math"
 import "core:time"
+import "economy"
 import "effects"
 import "lab"
 
@@ -525,6 +526,9 @@ room_load :: proc(game: ^Game) -> rawptr {
 	} else {
 		carry.props_place_defaults(&room.props, &room.layout)
 	}
+	if game.has_carried && carry.give_held(&room.props, game.carried) {
+		game.has_carried = false // the vessel that was carried back in is in the hands again
+	}
 	carry.stream_init(&room.stream)
 	carry.station_init(&room.station)
 	carry.station_sync(&room.station, &room.stock.wall)
@@ -573,7 +577,9 @@ room_unload :: proc(game: ^Game, state: rawptr) {
 	if game.arrival.valid && game.arrival.place != .Lab {
 		game.lab_memory = new(Lab_Memory)
 		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, health = room.health, first_aid = room.first_aid}
-		game.lab_memory.props.held = -1 // a vessel in the hands is put down at the door
+		if vessel, held := carry.take_held(&game.lab_memory.props); held {
+			game.carried, game.has_carried = vessel, true // a vessel in the hands goes through the door with the player
+		}
 	}
 	free(room.paint)
 	loadout_view_unload(&room.loadout_view)
@@ -966,7 +972,9 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	room.toast_timer = max(room.toast_timer - dt, 0)
 	if carry.health_dead(&room.health) {
 		room_reset(room)
-		room_toast(room, "knocked out, the lab was reset")
+		economy.bill_death(&game.econ)
+		money_save(game)
+		room_toast(room, "knocked out, the lab was reset, $%d charged", economy.DEATH_BILL)
 	}
 }
 
@@ -1038,6 +1046,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		rl.DrawText("WASD or arrows walk, drag the mouse to look, E grabs, hold M to pour, R reactions, space jumps", 20, 20, size, {40, 52, 66, 255})
 	}
 	rl.DrawFPS(20, 20 + size + 8)
+	draw_money(game, 20 + 2 * (size + 8), size)
 	state := carry.state_of(&room.props)
 	draw_crosshair(w, h, state)
 	draw_flash(w, h, {255, 240, 200, 200}, room.blast_flash)
