@@ -6,6 +6,7 @@
 package economy
 
 import "../chemistry"
+import "../savedata"
 import "core:testing"
 
 near :: proc(a, b: f32, tolerance := f32(1e-4)) -> bool {
@@ -302,4 +303,124 @@ a_missing_or_damaged_money_file_gives_a_new_player_and_never_stops_the_game :: p
 	testing.expect_value(t, huge.balance, START_BALANCE)
 	edge, _ := deserialize("balance=-1000000000")
 	testing.expect_value(t, edge.balance, i32(-1_000_000_000))
+}
+
+@(test)
+the_money_is_put_in_fields_and_read_back_as_it_was :: proc(t: ^testing.T) {
+	e := fresh()
+	e.balance = -35
+	accept(&e)
+	tick(&e, 123.456)
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	to_fields(&e, &f)
+	testing.expect_value(t, len(f.list), 8)
+	read, found := from_source(savedata.fields_source(&f))
+	testing.expect(t, found, "found")
+	testing.expect_value(t, read.balance, i32(-35))
+	testing.expect_value(t, read.serial, e.serial)
+	testing.expect_value(t, read.contract.state, Contract_State.Accepted)
+	testing.expect_value(t, read.contract.compound, chemistry.Id.Dilute_Sulfuric_Acid)
+	testing.expect_value(t, read.contract.ml, i32(400))
+	testing.expect(t, near(read.contract.min_purity, 0.4), "purity")
+	testing.expect_value(t, read.contract.reward, i32(24))
+	testing.expect(t, near(read.contract.seconds_left, 476.544, 0.001), "the clock is where it was, to a thousandth")
+	// The numbers are those of the contract line of the text, in thousandths.
+	left := savedata.fields_find(&f, "contract_left")
+	testing.expect(t, left != nil && left.number == 476544, "seconds in thousandths")
+	purity := savedata.fields_find(&f, "contract_purity")
+	testing.expect(t, purity != nil && purity.number == 400, "purity in thousandths")
+	// A contract that was not taken has no clock to write.
+	offered := fresh()
+	offer_next(&offered)
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	to_fields(&offered, &g)
+	read2, _ := from_source(savedata.fields_source(&g))
+	testing.expect_value(t, read2.contract, offered.contract)
+	testing.expect_value(t, read2.serial, u32(2))
+}
+
+@(test)
+a_save_with_nothing_or_damage_in_it_gives_a_new_player_and_never_stops_the_game :: proc(t: ^testing.T) {
+	empty: savedata.Fields
+	blank, found := from_source(savedata.fields_source(&empty))
+	testing.expect(t, !found, "nothing read")
+	testing.expect_value(t, blank, fresh())
+	// Text where a number should be is not a number, and a number out of range is not believed.
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_text(&f, "balance", "75")
+	savedata.fields_put_int(&f, "serial", 0)
+	junk, found2 := from_source(savedata.fields_source(&f))
+	testing.expect(t, !found2, "none of it is believed")
+	testing.expect_value(t, junk, fresh())
+	// What is right is kept beside what is wrong, and the board is the contract before the serial when its part is bad.
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	savedata.fields_put_int(&g, "balance", 75)
+	savedata.fields_put_int(&g, "serial", 4)
+	savedata.fields_put_int(&g, "contract_state", 1)
+	some, found3 := from_source(savedata.fields_source(&g))
+	testing.expect(t, found3, "the balance was read")
+	testing.expect_value(t, some.balance, i32(75))
+	testing.expect_value(t, some.serial, u32(4))
+	testing.expect_value(t, some.contract, contract_for(3))
+	// A contract with a number missing is dropped, also when the missing one would have been allowed as nothing.
+	m: savedata.Fields
+	defer savedata.fields_destroy(&m)
+	without := []struct {
+		name:  string,
+		value: int,
+	}{{"contract_state", 0}, {"contract_compound", 3}, {"contract_ml", 400}, {"contract_purity", 400}, {"contract_left", 0}}
+	for part in without {
+		savedata.fields_put_int(&m, part.name, part.value)
+	}
+	missing, got := from_source(savedata.fields_source(&m))
+	testing.expect(t, !got, "a contract without a reward is not one")
+	testing.expect_value(t, missing.contract, contract_for(0))
+	// Every number of a contract is checked, one wrong at a time.
+	bad := [?][6]int {
+		{2, 1, 400, 400, 24, 1000},
+		{1, 0, 400, 400, 24, 1000},
+		{1, 18, 400, 400, 24, 1000},
+		{1, 65537, 400, 400, 24, 1000},
+		{1, 3, 0, 400, 24, 1000},
+		{1, 3, 1001, 400, 24, 1000},
+		{1, 3, 400, 1001, 24, 1000},
+		{1, 3, 400, 400, -1, 1000},
+		{1, 3, 400, 400, 24, -1},
+		{1, 3, 400, 400, 24, 600001},
+		{1, 3, 400, 400, 24, 0},
+	}
+	names := [6]string{"contract_state", "contract_compound", "contract_ml", "contract_purity", "contract_reward", "contract_left"}
+	for row in bad {
+		h: savedata.Fields
+		for name, i in names {
+			savedata.fields_put_int(&h, name, row[i])
+		}
+		_, ok := from_source(savedata.fields_source(&h))
+		testing.expectf(t, !ok, "%v", row)
+		savedata.fields_destroy(&h)
+	}
+	last: savedata.Fields
+	defer savedata.fields_destroy(&last)
+	last_numbers := [6]int{0, 17, 400, 400, 24, 0}
+	for name, i in names {
+		savedata.fields_put_int(&last, name, last_numbers[i])
+	}
+	good, good_ok := from_source(savedata.fields_source(&last))
+	testing.expect(t, good_ok, "the last compound is a compound")
+	testing.expect_value(t, good.contract.compound, chemistry.Id.Persulfate)
+	// A balance that cannot be believed is not.
+	huge: savedata.Fields
+	defer savedata.fields_destroy(&huge)
+	savedata.fields_put_int(&huge, "balance", 1_000_000_001)
+	h2, _ := from_source(savedata.fields_source(&huge))
+	testing.expect_value(t, h2.balance, START_BALANCE)
+	edge: savedata.Fields
+	defer savedata.fields_destroy(&edge)
+	savedata.fields_put_int(&edge, "balance", -1_000_000_000)
+	e2, _ := from_source(savedata.fields_source(&edge))
+	testing.expect_value(t, e2.balance, i32(-1_000_000_000))
 }

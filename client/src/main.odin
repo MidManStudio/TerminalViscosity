@@ -129,6 +129,7 @@ run :: proc(opts: Options) {
 	// Prove the local database works before any scene starts. It cannot stop
 	// the game: a failure becomes a line of text on the overlay.
 	store.run_check(&game.store, raylib_files(), mdix_library_path())
+	saves_library = &game.store.mdix
 
 	// The balloons the player made last time.
 	loadout_load(&game)

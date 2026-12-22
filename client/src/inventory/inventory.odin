@@ -5,6 +5,7 @@
 
 package inventory
 
+import "../savedata"
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
@@ -291,10 +292,7 @@ deserialize :: proc(text: string, names: []string, containers: []^Container) -> 
 			for n, k in names {
 				if n == fields[1] {
 					current = containers[k]
-					keep := current.size
-					current.slots = {}
-					current.size = keep
-					current.version += 1
+					empty_for_restore(current)
 				}
 			}
 			continue
@@ -306,15 +304,105 @@ deserialize :: proc(text: string, names: []string, containers: []^Container) -> 
 		kind, ok2 := strconv.parse_int(fields[2])
 		arg, ok3 := strconv.parse_int(fields[3])
 		n, ok4 := strconv.parse_int(fields[4])
-		if !(ok1 && ok2 && ok3 && ok4) || kind < 1 || kind > int(max(Item_Kind)) || arg < 0 || arg > 65535 {
+		if !(ok1 && ok2 && ok3 && ok4) || !restore_stack(current, slot, kind, arg, n) {
 			continue
 		}
-		item := Item{Item_Kind(kind), u16(arg)}
-		if slot < 0 || slot >= current.size || !accepts(current, item) || n < 1 || n > int(def_of(item.kind).max_stack) || current.slots[slot].count > 0 {
-			continue
-		}
-		current.slots[slot] = {item, u16(n)}
 		count += 1
+	}
+	return
+}
+
+// Puts a stack that a save names in its slot, if it is one: an item that is one, in a slot that exists and is empty,
+// that the container takes, in a count that is a stack. False, and nothing changed, if not.
+restore_stack :: proc(c: ^Container, slot, kind, arg, n: int) -> bool {
+	if kind < 1 || kind > int(max(Item_Kind)) || arg < 0 || arg > 65535 {
+		return false
+	}
+	item := Item{Item_Kind(kind), u16(arg)}
+	if slot < 0 || slot >= c.size || !accepts(c, item) || n < 1 || n > int(def_of(item.kind).max_stack) || c.slots[slot].count > 0 {
+		return false
+	}
+	c.slots[slot] = {item, u16(n)}
+	return true
+}
+
+// Empties a container named in a save, which keeps its size, so that what is in the save is what it holds.
+empty_for_restore :: proc(c: ^Container) {
+	keep := c.size
+	c.slots = {}
+	c.size = keep
+	c.version += 1
+}
+
+// Writes containers as fields of a save: `stock_containers`, and for each container `c0_name`, `c0_size`, `c0_stacks`,
+// and for each stack in it `c0_s0_slot`, `c0_s0_kind`, `c0_s0_arg` and `c0_s0_count`, with the stacks numbered in the
+// order of the slots.
+to_fields :: proc(names: []string, containers: []^Container, f: ^savedata.Fields) {
+	savedata.fields_put_int(f, "stock_containers", len(containers))
+	for c, k in containers {
+		buf: [48]u8
+		savedata.fields_put_text(f, savedata.name_of(buf[:], "c", k, "name"), names[k])
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c", k, "size"), c.size)
+		stacks := 0
+		for i in 0 ..< c.size {
+			if c.slots[i].count > 0 {
+				stacks += 1
+			}
+		}
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c", k, "stacks"), stacks)
+		prefix_buf: [24]u8
+		j := 0
+		for i in 0 ..< c.size {
+			s := c.slots[i]
+			if s.count == 0 {
+				continue
+			}
+			prefix := fmt.bprintf(prefix_buf[:], "c%d_s", k)
+			savedata.fields_put_int(f, savedata.name_of(buf[:], prefix, j, "slot"), i)
+			savedata.fields_put_int(f, savedata.name_of(buf[:], prefix, j, "kind"), int(s.item.kind))
+			savedata.fields_put_int(f, savedata.name_of(buf[:], prefix, j, "arg"), int(s.item.arg))
+			savedata.fields_put_int(f, savedata.name_of(buf[:], prefix, j, "count"), int(s.count))
+			j += 1
+		}
+	}
+}
+
+// Reads what `to_fields` wrote back into the containers it names, as `deserialize` reads the text: a container named
+// in the save is emptied first and one that is not named is left as it is, and a part that cannot be read, a stack that
+// is not one, never fails the rest. Returns how many stacks came back.
+from_source :: proc(s: savedata.Source, names: []string, containers: []^Container) -> (count: int) {
+	listed, _ := savedata.source_int(s, "stock_containers") // zero when there is none, which reads nothing
+	if listed > 64 {
+		return 0
+	}
+	buf: [48]u8
+	for k in 0 ..< listed {
+		name, named := savedata.source_text(s, savedata.name_of(buf[:], "c", k, "name"), context.temp_allocator)
+		if !named {
+			continue
+		}
+		current: ^Container
+		for n, idx in names {
+			if n == name {
+				current = containers[idx]
+				empty_for_restore(current)
+			}
+		}
+		stacks, _ := savedata.source_int(s, savedata.name_of(buf[:], "c", k, "stacks")) // zero when not counted
+		if current == nil || stacks > len(current.slots) {
+			continue
+		}
+		prefix_buf: [24]u8
+		prefix := fmt.bprintf(prefix_buf[:], "c%d_s", k)
+		for j in 0 ..< stacks {
+			slot, ok1 := savedata.source_int(s, savedata.name_of(buf[:], prefix, j, "slot"))
+			kind, ok2 := savedata.source_int(s, savedata.name_of(buf[:], prefix, j, "kind"))
+			arg, ok3 := savedata.source_int(s, savedata.name_of(buf[:], prefix, j, "arg"))
+			n, ok4 := savedata.source_int(s, savedata.name_of(buf[:], prefix, j, "count"))
+			if ok1 && ok2 && ok3 && ok4 && restore_stack(current, slot, kind, arg, n) {
+				count += 1
+			}
+		}
 	}
 	return
 }

@@ -5,6 +5,7 @@
 
 package inventory
 
+import "../savedata"
 import "core:strings"
 import "core:testing"
 
@@ -418,4 +419,247 @@ text_with_a_station_in_a_wall_is_skipped :: proc(t: ^testing.T) {
 	testing.expect_value(t, deserialize(text, names[:], cs[:]), 1)
 	testing.expect_value(t, w.slots[0], Slot{})
 	testing.expect_value(t, w.slots[1], Slot{ethanol, 1})
+}
+
+@(test)
+containers_come_back_from_fields_as_they_were :: proc(t: ^testing.T) {
+	w, b := wall(), bag()
+	put(&w, 0, ethanol, 1)
+	put(&w, 3, acid, 1)
+	put(&b, 1, Item{.Dispenser, 0}, 1)
+	names := [2]string{"wall", "bag"}
+	cs := [2]^Container{&w, &b}
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	to_fields(names[:], cs[:], &f)
+	count, ok := savedata.source_int(savedata.fields_source(&f), "stock_containers")
+	testing.expect(t, ok && count == 2, "two containers")
+	stacks, _ := savedata.source_int(savedata.fields_source(&f), "c0_stacks")
+	testing.expect_value(t, stacks, 2)
+	slot, _ := savedata.source_int(savedata.fields_source(&f), "c0_s1_slot")
+	testing.expect_value(t, slot, 3) // the stacks are numbered in the order of the slots
+	name, _ := savedata.source_text(savedata.fields_source(&f), "c1_name")
+	defer delete(name)
+	testing.expect_value(t, name, "bag")
+	size, _ := savedata.source_int(savedata.fields_source(&f), "c0_size")
+	testing.expect_value(t, size, 4)
+	w2, b2 := wall(), bag()
+	put(&w2, 1, acid, 1) // something that the save does not have, which is cleared
+	cs2 := [2]^Container{&w2, &b2}
+	before := w2.version
+	testing.expect_value(t, from_source(savedata.fields_source(&f), names[:], cs2[:]), 3)
+	testing.expect(t, w2.version > before, "the container was changed, so what draws it knows")
+	testing.expect_value(t, w2.slots, w.slots)
+	testing.expect_value(t, b2.slots, b.slots)
+	testing.expect_value(t, w2.size, 4)
+}
+
+@(test)
+fields_and_text_give_the_same_containers :: proc(t: ^testing.T) {
+	big :: proc() -> Container {
+		c: Container
+		container_init(&c, 12)
+		return c
+	}
+	w, b, h := wall(), big(), bag()
+	put(&w, 0, ethanol, 1)
+	put(&w, 2, acid, 1)
+	for i in 0 ..< b.size {
+		put(&b, i, Item{.Dispenser, u16(i + 1)}, 1)
+	}
+	put(&h, 5, acid, 1)
+	names := [3]string{"wall", "bag", "hotbar"}
+	cs := [3]^Container{&w, &b, &h}
+	text := serialize(names[:], cs[:])
+	defer delete(text)
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	to_fields(names[:], cs[:], &f)
+	a1, a2, a3 := wall(), big(), bag()
+	ca := [3]^Container{&a1, &a2, &a3}
+	n1 := deserialize(text, names[:], ca[:])
+	b1, b2, b3 := wall(), big(), bag()
+	cb := [3]^Container{&b1, &b2, &b3}
+	n2 := from_source(savedata.fields_source(&f), names[:], cb[:])
+	testing.expect_value(t, n2, n1)
+	testing.expectf(t, n1 > 12, "only %v stacks, and the test wants a good many", n1)
+	testing.expect_value(t, b1.slots, a1.slots)
+	testing.expect_value(t, b2.slots, a2.slots)
+	testing.expect_value(t, b3.slots, a3.slots)
+}
+
+@(test)
+a_container_that_the_fields_do_not_name_is_left_as_it_is :: proc(t: ^testing.T) {
+	w, b := wall(), bag()
+	put(&w, 0, ethanol, 1)
+	names := [1]string{"wall"}
+	cs := [1]^Container{&w}
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	to_fields(names[:], cs[:], &f)
+	b2 := bag()
+	put(&b2, 2, acid, 1)
+	names2 := [2]string{"wall", "bag"}
+	w2 := wall()
+	cs2 := [2]^Container{&w2, &b2}
+	testing.expect_value(t, from_source(savedata.fields_source(&f), names2[:], cs2[:]), 1)
+	testing.expect_value(t, b2.slots[2], Slot{acid, 1})
+	_ = b
+}
+
+@(test)
+bad_fields_are_skipped_and_the_rest_is_read :: proc(t: ^testing.T) {
+	// The same bad stacks as the text test has: a slot that is not there, an item that is not one, an argument out of
+	// range, a count of nothing, a slot already filled, and two good ones.
+	rows := [?][4]int {
+		{0, 1, 3, 1},
+		{9, 1, 3, 1},
+		{1, 0, 3, 1},
+		{1, 9, 3, 1},
+		{1, 1, -1, 1},
+		{1, 1, 70000, 1},
+		{1, 1, 3, 0},
+		{0, 1, 5, 1},
+		{3, 1, 4, 1},
+	}
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_int(&f, "stock_containers", 1)
+	savedata.fields_put_text(&f, "c0_name", "wall")
+	savedata.fields_put_int(&f, "c0_stacks", len(rows))
+	for row, j in rows {
+		buf: [32]u8
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "c0_s", j, "slot"), row[0])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "c0_s", j, "kind"), row[1])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "c0_s", j, "arg"), row[2])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "c0_s", j, "count"), row[3])
+	}
+	w := wall()
+	names := [1]string{"wall"}
+	cs := [1]^Container{&w}
+	testing.expect_value(t, from_source(savedata.fields_source(&f), names[:], cs[:]), 2)
+	testing.expect_value(t, w.slots[0], Slot{ethanol, 1}) // the later stack for slot 0 did not replace it
+	testing.expect_value(t, w.slots[3], Slot{acid, 1})
+	testing.expect_value(t, w.slots[1], Slot{})
+	testing.expect_value(t, w.slots[2], Slot{})
+}
+
+@(test)
+fields_without_a_list_of_containers_are_not_read_and_the_list_is_bounded :: proc(t: ^testing.T) {
+	w := wall()
+	names := [1]string{"wall"}
+	cs := [1]^Container{&w}
+	empty: savedata.Fields
+	testing.expect_value(t, from_source(savedata.fields_source(&empty), names[:], cs[:]), 0)
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_int(&f, "stock_containers", 65)
+	savedata.fields_put_text(&f, "c0_name", "wall")
+	savedata.fields_put_int(&f, "c0_stacks", 1)
+	savedata.fields_put_int(&f, "c0_s0_slot", 0)
+	savedata.fields_put_int(&f, "c0_s0_kind", 1)
+	savedata.fields_put_int(&f, "c0_s0_arg", 3)
+	savedata.fields_put_int(&f, "c0_s0_count", 1)
+	testing.expect_value(t, from_source(savedata.fields_source(&f), names[:], cs[:]), 0) // more containers than anyone has
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	savedata.fields_put_int(&g, "stock_containers", 1)
+	savedata.fields_put_text(&g, "c0_name", "wall")
+	savedata.fields_put_int(&g, "c0_stacks", 5) // more stacks than the wall has slots
+	testing.expect_value(t, from_source(savedata.fields_source(&g), names[:], cs[:]), 0)
+	// A container that is named and not counted is emptied and nothing is read for it.
+	put(&w, 1, acid, 1)
+	h: savedata.Fields
+	defer savedata.fields_destroy(&h)
+	savedata.fields_put_int(&h, "stock_containers", 1)
+	savedata.fields_put_text(&h, "c0_name", "wall")
+	testing.expect_value(t, from_source(savedata.fields_source(&h), names[:], cs[:]), 0)
+	testing.expect_value(t, w.slots[1], Slot{})
+}
+
+// Fields that name one container, with a row for each of its stacks that is a slot, a kind, an argument and a count.
+stack_fields :: proc(f: ^savedata.Fields, name: string, rows: [][4]int) {
+	savedata.fields_put_int(f, "stock_containers", 1)
+	savedata.fields_put_text(f, "c0_name", name)
+	savedata.fields_put_int(f, "c0_stacks", len(rows))
+	for row, j in rows {
+		buf: [32]u8
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c0_s", j, "slot"), row[0])
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c0_s", j, "kind"), row[1])
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c0_s", j, "arg"), row[2])
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "c0_s", j, "count"), row[3])
+	}
+}
+
+@(test)
+the_edges_of_a_stack_in_fields_are_exact :: proc(t: ^testing.T) {
+	// The bag has three slots and takes anything. The last item kind is the cabinet, 12, and 13 is none. An argument goes
+	// to 65535. A slot is 0 to 2, and a stack is one of a kind that stacks to one.
+	rows := [][4]int {
+		{0, 12, 0, 1}, // the last kind: kept
+		{1, 13, 0, 1}, // past the last kind
+		{1, 1, 65536, 1}, // an argument past the most
+		{-1, 1, 5, 1}, // a slot before the first
+		{3, 1, 5, 1}, // a slot at the size
+		{1, 1, 5, 2}, // two of what stacks to one
+		{2, 1, 65535, 1}, // the most an argument can be: kept
+	}
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	stack_fields(&f, "bag", rows)
+	b := bag()
+	names := [1]string{"bag"}
+	cs := [1]^Container{&b}
+	testing.expect_value(t, from_source(savedata.fields_source(&f), names[:], cs[:]), 2)
+	testing.expect_value(t, b.slots[0], Slot{Item{.Cabinet, 0}, 1})
+	testing.expect_value(t, b.slots[1], Slot{})
+	testing.expect_value(t, b.slots[2], Slot{Item{.Dispenser, 65535}, 1})
+}
+
+@(test)
+a_stack_with_a_part_missing_a_container_that_is_not_there_and_a_full_size_container_are_read_as_they_should :: proc(t: ^testing.T) {
+	// A stack with no slot is not put in slot 0.
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	savedata.fields_put_int(&g, "stock_containers", 1)
+	savedata.fields_put_text(&g, "c0_name", "bag")
+	savedata.fields_put_int(&g, "c0_stacks", 1)
+	savedata.fields_put_int(&g, "c0_s0_kind", 1)
+	savedata.fields_put_int(&g, "c0_s0_arg", 3)
+	savedata.fields_put_int(&g, "c0_s0_count", 1)
+	b := bag()
+	names := [1]string{"bag"}
+	cs := [1]^Container{&b}
+	testing.expect_value(t, from_source(savedata.fields_source(&g), names[:], cs[:]), 0)
+	testing.expect_value(t, b.slots[0], Slot{})
+	// A container that is named in the save and is not one of those given is skipped, with its stacks, and the next is read.
+	h: savedata.Fields
+	defer savedata.fields_destroy(&h)
+	savedata.fields_put_int(&h, "stock_containers", 2)
+	savedata.fields_put_text(&h, "c0_name", "shelf")
+	savedata.fields_put_int(&h, "c0_stacks", 1)
+	savedata.fields_put_int(&h, "c0_s0_slot", 0)
+	savedata.fields_put_int(&h, "c0_s0_kind", 1)
+	savedata.fields_put_int(&h, "c0_s0_arg", 3)
+	savedata.fields_put_int(&h, "c0_s0_count", 1)
+	savedata.fields_put_text(&h, "c1_name", "bag")
+	savedata.fields_put_int(&h, "c1_stacks", 1)
+	savedata.fields_put_int(&h, "c1_s0_slot", 2)
+	savedata.fields_put_int(&h, "c1_s0_kind", 1)
+	savedata.fields_put_int(&h, "c1_s0_arg", 4)
+	savedata.fields_put_int(&h, "c1_s0_count", 1)
+	testing.expect_value(t, from_source(savedata.fields_source(&h), names[:], cs[:]), 1)
+	testing.expect_value(t, b.slots[2], Slot{acid, 1})
+	// A container with every slot there can be is read whole.
+	full: Container
+	container_init(&full, MAX_SLOTS)
+	rows: [MAX_SLOTS][4]int
+	for i in 0 ..< MAX_SLOTS {
+		rows[i] = {i, 1, i + 1, 1}
+	}
+	k: savedata.Fields
+	defer savedata.fields_destroy(&k)
+	stack_fields(&k, "bag", rows[:])
+	cf := [1]^Container{&full}
+	testing.expect_value(t, from_source(savedata.fields_source(&k), names[:], cf[:]), MAX_SLOTS)
 }

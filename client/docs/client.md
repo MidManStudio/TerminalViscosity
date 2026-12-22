@@ -20,6 +20,7 @@ Commands, run from the repository root with `cargo` and `odin` on the path:
 - `odin test client/src/arena` runs the tests of the match as data: looking, throwing, the charge, the balloons the loadout offers, drawing between ticks, and the shape of the coliseum.
 - `odin test client/src/carry` runs the tests for picking up, carrying, and dropping vessels, what a vessel holds, mixing and its blasts, health, the vessel and hand shapes, the hand poses, the balloon fill station and its gauge, the sink, the fume hood, the reaction oven, the speed of liquid, the taps, heat, the loadout, the drawings, and the layout of the drawing screen.
 - `odin test client/src/economy` runs the tests for the money and the broker: the balance, the contract and its clock, what a vessel's liquid is worth, and the file the money is saved in. It needs no window.
+- `odin test client/src/savedata` runs the tests for the list of named numbers and texts that a save is made of. It needs no window and no library.
 - `odin test client/src/balloon` runs the balloon tests, and `odin test client/src/softbody` runs the older 2D ring tests.
 - `odin test client/src/store` runs the local-database tests. Three of them need a DixScript library and skip themselves without one. `TV_MDIX_FAKE_LIB` points at the stand-in built with `cc -shared -fPIC -o libfake_mdix.so client/src/store/testdata/fake_mdix_ffi.c`, and `TV_MDIX_LIB` points at the real DixScript library.
 - `odin run client/bench -o:speed` runs the soft-body, balloon, and liquid simulation benchmarks.
@@ -415,6 +416,7 @@ A vial lets out at most 25 ml a second, a narrow neck being slow.
 - When the store has no room, a balloon comes back without its drawing and is told nothing, which is better than losing the balloon.
 
 **Tests:** `loadout_save_test.odin`.
+**As fields.** `to_fields` writes `item_count` and, for each balloon, `item0_place`, `item0_mix` and `item0_art`, the drawing in hexadecimal or a dash, and `from_source` reads them as `loadout_deserialize` reads the text: anything it cannot read is skipped, a drawing that does not decode leaves the balloon without one, and the number of balloons that came back is returned. What a balloon has to be is shared with the text (`restore_item`).
 
 ### `heat.odin`
 **What it does:** The hot plate and the ice bath, in package `carry`. `station_heat` says what a vessel is standing on: 1 for the hot plate, -1 for the ice bath, 0 for anything else, when its middle is inside the footprint and it is resting near the counter top. `props_heat_update` moves the temperature of the liquid in every vessel on by a frame: on the plate it rises by 6 degrees a second toward 160, in the bath it falls by 6 a second toward 0, and anywhere else, in the hands too, it drifts back toward the room, 20, by 2 a second. A vessel with nothing in it has no temperature. A vessel whose temperature moved may react, because the pages have windows of temperature, so after moving it `props_heat_update` lets it react as a drop would, and returns the results as events for the scene to show. A vessel that bursts breaks. `loadout_heat_update` does the same cooling for the liquid in every tied balloon, and the balloon at the fill station cools the same way in `filler_update`. `heat_unit` gives how far from the room a temperature is, from -1 for 0 degrees and below, through 0 for the room, to 1 for 100 degrees and over, and `heat_word` gives a word for the line under the crosshair from it: warm and hot above 0.25 and 0.75, cool and cold below -0.25 and -0.75, and nothing near the room.
@@ -463,15 +465,42 @@ A vial lets out at most 25 ml a second, a narrow neck being slow.
 - The turn is only how the balloon is seen. The tablet and the drawing are not turned.
 
 ### `loadout_file.odin`
-**What it does:** Reads and writes the file of balloons, in the client. `loadout_load` makes the store for drawings if there is none, and reads `tv_loadout.txt` into the loadout when the game starts. `loadout_save` writes it. The lab saves the frame after a balloon is moved, tied, taken, or stored, and after a drawing is finished, so a frame with several changes writes once, and again when the lab is left.
+**What it does:** Reads and writes the file of balloons, in the client. `loadout_load` makes the store for drawings if there is none, and reads `tv_loadout.mdix`, the DixScript document, into the loadout when the game starts, or `tv_loadout.txt` of before if there is no document. `loadout_save` writes the document, or the text file if the library cannot. The lab saves the frame after a balloon is moved, tied, taken, or stored, and after a drawing is finished, so a frame with several changes writes once, and again when the lab is left.
 
 **Decisions:**
 - A missing file is the first run, and a failure to write is a line on the error output and nothing more.
 - A drawing that is half made when the game is stopped is not saved, only a finished one.
 - The path is the one the file functions of the client use, which on the phone is the private storage of the game.
 
+### `saves.odin`
+**What it does:** The glue between the client and the DixScript library for the saves. `saves_library` is the library that `main.odin` loaded at the start, and `saves_ready` says whether it is there. `saves_open` has the library read the document at a file name and gives a place to read from (`store.db_source`), `saves_close` lets it go, and `saves_write` writes fields as a document and says whether it did. Each use of the library is marked in the step file (`store.crumb`), so that a library that takes the game down is skipped once at the next start, as the check at the start is.
+
+**Decisions:**
+- The text files of before are still there as the way down. Without the library, or when a document cannot be made of the fields, the file glue writes the text file, and when there is no document, or one that has nothing in it, it reads the text file. A document that is written is not followed by a write of the text file, so the text file goes stale and is not read again while documents exist.
+- If the library is skipped at a start, the saves of that start are text files and the next start reads the documents, which do not have what that start did. That is rare, and it is the price of not losing the game to a library that fails.
+
+### `savefile.odin`
+**What it does:** The saves as DixScript documents, in package `store`. `write_fields` makes the text of a document from the fields of a save with the library's builder, then has the library read the text back and checks that every field comes back as it was, and gives the text only if all did. `open_source` has the library read a document, `db_source` makes of it a place to read from (`savedata.Source`), and `close_source` lets it go. A text that is not a document is read as a document with nothing in it, which is how the library answers, so a save that is damaged reads as a save that has nothing.
+
+**Decisions:**
+- The names are flat, `slot3_kind` and not `slot[3].kind`. The pinned library's builder writes a dotted name as an entry that its own loader then cannot read, and has no arrays, which was found by trying it.
+- The read back is what makes a write safe. With the pinned library a quote, a backslash and a newline in a text do not come back, so a save with one is refused and the caller writes the text file. The texts of the saves are names, ingredients and hexadecimal, and have none.
+- The names and the range of the numbers are checked before the builder is given them, so that the library is not given what it may not take. The read back would catch them as well, so a deliberate change that takes the check out is not caught, and it stays.
+- A drawing of 131072 characters, 300 numbers and the whole range of whole numbers of 32 bits came back exactly.
+
+### `savedata.odin`
+**What it does:** Package `savedata`, what a save is made of before it is a file: a list of named whole numbers and texts (`Fields`, filled with `fields_put_int` and `fields_put_text`), and a `Source` to read the same from, by name, with two questions, `source_int` and `source_text`. `fields_source` makes a source of a list, for tests, and `store` makes one of a document the library has read. `name_of` makes the name of a part of a listed thing, `slot3_kind` for the kind of the fourth slot, and `name_ok` says whether a name is one the database keeps: letters, digits and underscores, not starting with a digit. It knows no file and no library, so what each save writes and reads can be tested in memory.
+
+**Decisions:**
+- Whole numbers and texts only, as the library's door has, and a number is at most 2000000000 either way, since the database keeps 32 bits.
+- A text that is read is a copy that the caller owns.
+- A name that is not there, or is the other kind of value, is not found, and what is read has to say what to do about that, the same as for a file that is damaged.
+
+### `savedata_test.odin`
+**What it does:** Tests of the list: what is put in is read back by name and kind, a text read is a copy that outlives the list, names are letters, digits and underscores that do not start with a digit (the ends of each range are tried), and the name of a part of a listed thing is made as `slot3_kind`.
+
 ### `money_file.odin`
-**What it does:** Reads and writes the file of the money, in the client. `money_load` starts a new player and reads `tv_money.txt` over it when the game starts, and `money_save` writes it: the balance, how many contracts have been offered, and the contract on the board with the seconds left on it. `game_money_step` runs once a frame in every scene, from the main loop: the notice at the top left fades, the clock of an accepted contract runs (`economy.tick`) and says so when the contract runs out, and the file is written every 600 frames while a contract is running. The game writes the money after a sale, after a contract is taken, after a bill for a knock-out, when a contract runs out, and when it ends.
+**What it does:** Reads and writes the file of the money, in the client. `money_load` starts a new player and reads `tv_money.mdix`, the DixScript document, over it when the game starts, or `tv_money.txt` of before if there is no document, and `money_save` writes the document, or the text file if the library cannot: the balance, how many contracts have been offered, and the contract on the board with the seconds left on it. `game_money_step` runs once a frame in every scene, from the main loop: the notice at the top left fades, the clock of an accepted contract runs (`economy.tick`) and says so when the contract runs out, and the file is written every 600 frames while a contract is running. The game writes the money after a sale, after a contract is taken, after a bill for a knock-out, when a contract runs out, and when it ends.
 
 **Decisions:**
 - The clock is saved with the seconds that are left, so closing the game stops it. A game that is killed instead of closed loses at most ten seconds of that, which is the interval between writes.
@@ -497,9 +526,11 @@ A vial lets out at most 25 ml a second, a narrow neck being slow.
 - Whole numbers only, so that no float has to be written and read back.
 - A damaged file cannot stop the game, so nothing here fails.
 - The compound number is checked against the number of compounds before it is made a compound, since a number past 65535 would wrap round to a real one.
+**As fields.** `to_fields` writes the money as the fields `balance`, `serial` and the six numbers of the contract on the board (`contract_state`, `contract_compound`, `contract_ml`, `contract_purity`, `contract_reward` and `contract_left`, the purity and the seconds in thousandths, as the contract line of the text has them), and `from_source` reads them back as `deserialize` reads the text: a part that is wrong is skipped, a contract with any part wrong is dropped for the one before `serial`, and `found` says whether anything was read. The check of the numbers of a contract is shared (`contract_from_numbers`).
 
 ### `economy_test.odin`
 **What it does:** Tests of the money, in absolute numbers: the start, the two requests and their rewards of 24 and 47, the prices by purity band, the clock of a contract and what happens when it runs out, the bill and debt, what is bought and what is not, the edges of a contract (half a millilitre, a hair of purity), selling, both first contracts made from real reactions, and the file written and read back and damaged in each part of a contract line in turn.
+**Fields:** The money put in fields and read back, with the numbers of the contract line pinned, a save with nothing or with the wrong kind of value in it, each number of a contract wrong in turn, the last compound, and the limits of a balance.
 
 ### `spill.odin`
 **What it does:** The puddles of the lab: liquid that has landed, kept for the view. A puddle has a place on a surface, how much liquid is in it, how wide it has spread, how long ago it landed, and a delay for liquid that is still falling to a floor far below. `spill_add` lets liquid land: it joins a puddle of the same liquid that it lands within 0.9 of the radius of, on the same surface (within 3 cm of height), which makes that puddle larger, moves its middle towards the drop by the drop's share, and makes it fresh again; otherwise it makes a new puddle, and when all 24 are in use it takes the one that has lain longest. `spill_step` spreads puddles that have landed towards their size, the circle that holds their liquid at a thickness of 1.2 mm (kept between 1.2 and 35 cm), and removes those that have dissolved. A puddle lies for 4 s and then dissolves over 2.5 s (`puddle_dissolve` is 0 to 1). The stream makes puddles when a drop has lain still for 0.08 s (`PUDDLE_START`), and when a drop falls out of its box over the edge of a counter.
@@ -543,10 +574,12 @@ A vial lets out at most 25 ml a second, a narrow neck being slow.
 
 **Tests:** `inventory_test.odin`.
 **Stations:** The hot plate, the ice bath, the scale, the incinerator, the fume hood, the balloon filler, the reaction oven, the sink and the paint station are items that have the tag `Benchable`, and a dispenser has `Mountable` and `Benchable` both, so the wall takes dispensers and no station, and the bar takes stations and dispensers, which are the two things that are carried as copies. The tag keeps the name it had when stations stood on a bench of spots, and today only the reading of a file from before reads a container that requires it. `move_to` moves a stack to the first slot of another container that takes it, all of it or nothing.
+**As fields.** `to_fields` writes the containers as `stock_containers` and, for each, `c0_name`, `c0_size`, `c0_stacks` and for each of its stacks `c0_s0_slot`, `c0_s0_kind`, `c0_s0_arg` and `c0_s0_count`, numbered in the order of the slots. `from_source` reads them as `deserialize` reads the text: a container the save names is emptied first and one it does not is left, a stack that is not one is skipped, and the number of stacks that came back is returned. What makes a stack one is shared with the text (`restore_stack`), and so is the emptying (`empty_for_restore`).
 
 ### `inventory_test.odin`
 **What it does:** Tests the sizes; what a container takes by its tags; adding to empty slots, stopping when full, and not stacking identical dispensers; that adding to a full or locked container changes nothing, not even the version; removing all or nothing, from the first slots; `take` and `put` at their edges; moving into an empty place, between containers and within one, never swapping, from and to places that do not exist, and with either end locked; putting a stack back; transfers, which undo themselves; free room; and the text, which comes back as it was, leaves containers it does not name alone, skips every kind of bad line and keeps the rest, and is not read without its header.
 The station tests check that stations go in a container that takes stations and in the bag and not on a wall, and a dispenser the other way round, that `move_to` takes the first place that takes the stack and does nothing when none does, and that text that puts a station on a wall is skipped.
+**Fields:** The containers come back from fields as they were, and the same as through the text for a larger set, a container that the fields do not name is left, bad stacks are skipped and the rest read, the edges of a stack are exact (the last kind, the most an argument can be, a slot before the first and at the size, two of what stacks to one), a stack with no slot is not put in slot 0, a container that is not there is skipped, and a container with every slot there can be is read whole.
 
 ### `dragdrop.odin`
 **What it does:** One drag at a time, ported from the dragndrop package of unity-chem-sim as its controller, without the pointer and the pictures. `begin` starts a drag with a payload that the controller never looks at, `set_hover` says which target it is over (or none), and the target says whether it takes the payload, `end` says whether the drag ended over a target that takes it and which, and `cancel` ends it with nothing dropped. The owner makes the move.
@@ -625,7 +658,7 @@ The tests of the bar check that a station that does not fit a counter is told so
 - The bar is drawn on the bag screen as well, where it always is, as the third container, so a station is dragged between the bag and the bar there.
 
 ### `stock_file.odin`
-**What it does:** Reads and writes `tv_stock.txt`, the bag, the wall and the bar as text from `inventory.serialize`, followed by the `placedset` and `placed` lines of `lab.placed_serialize` that say where the stations stand, through the same file functions as the loadout. It is read when the lab is loaded and written when something is moved, picked up, put down or put back and when the lab is left, except while a station is carried: the file then keeps the station where it was picked up from, so that nothing that ends the game can lose it. A missing file is the first run, a damaged one gives back what could be read, a file from before stations could stand anywhere gives the stations at the places of its old bench, a station that cannot stand where the file says goes into the bag if there is room, and a failed write is a line on the error output. After it is read, `carry.stock_restock` brings back any station of the lab as it starts that the file did not have, so that a file from before the incinerator could be moved is complete.
+**What it does:** Reads and writes `tv_stock.mdix`, a DixScript document of the bag, the wall and the bar (`inventory.to_fields`) and where the stations stand (`lab.placed_to_fields`), through `saves.odin`. Without the library, or without a document, it is `tv_stock.txt` of before, the same as text from `inventory.serialize` followed by the `placedset` and `placed` lines of `lab.placed_serialize`. It is read when the lab is loaded and written when something is moved, picked up, put down or put back and when the lab is left, except while a station is carried: the file then keeps the station where it was picked up from, so that nothing that ends the game can lose it. A missing file is the first run, a damaged one gives back what could be read, a file from before stations could stand anywhere gives the stations at the places of its old bench, a station that cannot stand where the file says goes into the bag if there is room, and a failed write is a line on the error output. After it is read, `carry.stock_restock` brings back any station of the lab as it starts that the file did not have, so that a file from before the incinerator could be moved is complete.
 
 ### `sink.odin`
 **What it does:** The soap by the sink, and washing hands. The soap is aimed at like the first aid cabinet, with the crosshair within reach and nothing nearer; with the hands empty the grab button begins washing, which takes 2.5 s, shows its progress as a line under the crosshair, and ends with the toast "hands washed". The soap is where the sink stands, turned with it, and cannot be aimed at once the sink has been picked up.
@@ -658,11 +691,13 @@ The tests of the bar check that a station that does not fit a counter is told so
 
 **Tests:** `placed_test.odin`.
 - The loadout rack and the first aid cabinet are `Station_Kind`s like the others, with an origin where they are made (`RACK_START`, `CABINET_START` in `apparatus.odin`), so that everything written round them is as it was. The rack's footprint, 1.5 by 0.7 m, is the keep-out that the fixtures had for it, and the cabinet's, 0.6 by 0.17 m, is the area that the overhead keep-outs had for it, a test checks both. Their heights come from the box that is aimed at (`wall_local_box`), and a wall thing has no counter height, so `station_height` gives none.
+**As fields.** `placed_to_fields` writes `placed_count` and, for each station, `placed0_kind`, `placed0_x` and `placed0_z` in millimetres and `placed0_quarter`, and `placed_from_source` reads them as `placed_deserialize` reads the text: no `placed_count` says nothing about stations, a station that cannot stand is set aside and not lost, and one that is not a station is dropped. What a station has to be is shared with the text (`restore_placement`).
 
 ### `placed_test.odin`
 **What it does:** Tests that the stations start where they have always stood and can each stand there, adding and taking away (the order kept, the place that was the last cleared, the limit, `MAX_PLACED`), the footprints turned and moved, whether a point is on a station (at the edges, for the other kinds, turned), the aim box, that stations go on the four counters and not on the bottle wall or the floor, the edges of the counters to the centimetre, that turning changes what a station takes up, each fixture in the way and free places beside them, that every box of the fixtures that stands on a counter lies inside a keep-out (checked against what the lab builds) and that every keep-out has an area and is on a counter, that stations may touch and not overlap, the grid, fitting to a counter at the edges and, for every kind and turn over a field of points, that what is fitted is on the counter, writing and reading back (the text exactly, and a moved and turned station), a file with no `placedset` line, lines that are dropped and lines that are set aside, a second `placedset` line and a full set, and the boxes that each station builds, turned, with the display of a scale on the side it faces, and room for eight of them. The incinerator starts on the south counter where it has always stood, can stand on a free place of either counter, turned or not, and not on a fixture, a station or off a counter, has no plate so that the middle of it is on nothing, is found by kind and counted, and is written as kind 4 and read back turned. The hood stands on a counter turned or not and not under the shelves or the cabinet, which the tall stations may not stand under and the low ones may. Its floor, body and glass go round with it. A station as deep as its counter fits in the one place there is, and one axis of a fit is the grid point in the range or the middle of a range without one. Everything that hangs over a counter is no lower than its keep-out says, and the hood is written as kind 5. The filler and the oven are tall stations without a plate: they stand where there is room, past the end of the shelves and on the west counter with the front turned east, and not under the shelves or the cabinet, on the loadout rack or on the paint station; a hand's width past the tray of the oven or the gauge of the filler is free. They are written as kinds 6 and 7 and read back turned, and the aim box of a station stands from the counter to its height. The sink and the paint station stand where there is room, the sink on the north counter and under the shelves and the paint station on the south counter, but not under the cabinet, and neither under the shelves for the paint station. A sink has a basin for a plate, and both are written as kinds 8 and 9 and read back turned. The rack and the cabinet start on the south and the north wall, can be put back there when they are the only ones off the walls, are written as kinds 10 and 11 and read back moved and turned, and a line that puts one off every wall is set aside. The rack takes the floor in front of it and a hot plate may not stand there, and a tall station may not stand under the cabinet while a low one may, wherever each hangs. The box counts of the lab with the starting stations are 136, with the rack's 16 boxes and the cabinet's 6.
 
 The test of `zone_at` checks the four counters and the island, the bottle wall counter and the floor, and the slack past each of the four edges of a counter and past the end of the island.
+**Fields:** The stations come back from fields as they were, the first station's numbers are those of the first line of the text, no count says nothing and an empty set says so, stations that cannot be read or cannot stand are dropped or set aside, the set aside are no more than the list holds, and a count past any that could stand is bounded.
 
 ### `wall_things.odin`
 **What it does:** The things that hang on a wall, in package `lab`: the loadout rack and the first aid cabinet. They are stations in `Placed` (kinds `Rack` and `Cabinet`), picked up and put down like the others, but they go on a wall and not on a counter. Three walls take them (`Wall`): the north wall, the south wall and the bottle wall. A wall thing hangs one way, the way its wall faces into the room, and the player does not turn it: `wall_facing`, `kind_facing` and `wall_quarter` give how many quarter turns that is for a kind and a wall. Along a wall it goes anywhere on the 5 cm grid where there is room (`wall_fit`). Its footprint has to be inside the strip of its wall (`wall_strip`, the counter there out to the wall), and across the wall it is a fixed distance out (`wall_depth`, `wall_offset`). `wall_of` says which wall a placement hangs on, if any. `wall_aimed` follows the crosshair's line to the wall it meets first, between 0.9 and 3 m up and not more than 4 cm past the end of the wall, and says how far along the wall that is. `wall_aim_box` is the box that the crosshair is tested against for a wall thing that hangs, and `wall_local_box` the same as the thing is made. `wall_place_problem` is `can_place` for them: not on a wall or not wholly on one (`Off_Wall`), under the shelves or on a vial rack (`Blocked_By_Fixture`), or in the way of another station (`Blocked_By_Station`). The rack is in the way of any station that stands on the floor it takes, and the cabinet of any station that reaches up to its lowest part. `wall_thing_over_mount` and `mount_covered` say whether a wall thing on the bottle wall is over a mount of the board of the dispensers, so that a dispenser and a wall thing do not share a mount.
@@ -837,6 +872,7 @@ The moved-station tests check that a plate and a bath that are moved heat and co
 
 ### `loadout_save_test.odin`
 **What it does:** A loadout survives being saved and read back: every field except the temperature and the unsafe meter, with a mixture of several compounds and their purities, and each drawing pixel for pixel, each with an id of its own. A trace that rounds to no millilitres is left out, a purity of 53 percent is not written as 52, and an ingredient list that is bad in any of its fields skips the line. An empty loadout is the header and reads back empty. Text without the header, or with another version, is not read at all. Bad lines are skipped and the good ones come back, and a balloon whose drawing is bad or does not decode comes back without it and leaves no drawing in use. When the store is full the balloons still come back. The amounts are rounded to the nearest millilitre. The places are named hand, paint, and one for each hook.
+**Fields:** A loadout comes back from fields as it was, with its drawings pixel for pixel and the same as through the text, an empty loadout is a count of nothing, and damage is skipped: a place that is not one, ingredients that are not, a part missing, and a drawing that does not decode.
 
 ### `mpm.odin`
 **What it does:** Package `mpm`, the liquid simulator for the lab: the Moving Least Squares Material Point Method of Hu et al. (2018) for a weakly compressible fluid, in 3D. Particles carry the liquid and a background grid works out the forces. Each substep sends mass and momentum from the particles to the grid, updates the grid with gravity and walls, and reads velocities back with the affine matrix of APIC. The stress comes from each particle's volume ratio alone and is folded into the transfer, as in section 3.4 of the paper, so no kernel gradient is ever evaluated. It has no raylib dependency. After `sim_init` nothing is allocated, so stepping never touches the allocator.
@@ -1111,6 +1147,7 @@ The lab keeps the state of its door and walks the player on through it while the
 
 ### `store_test.odin`
 **What it does:** Without any library: a missing library is a message and the step file is left at `retry`; a step file that names a real step makes the check skip the library once and then proceed; and `done`, `retry`, and an empty step file are not treated as a crash. With the stand-in library: three launches count up and persist through the file interface, the step file ends at `done`, and an unreadable profile starts over. With the real library: two launches pass the same check. The library tests skip themselves when their environment variable is not set.
+**The saves:** With the real library (`TV_MDIX_LIB`, skipped without it), fields written come back by name, with negative numbers, the most and the least, a drawing of 131072 characters and 300 numbers; names and numbers that the database cannot keep are refused, and so are a quote, a backslash and a newline in a text, while a tab, an accent and the punctuation of a document are kept; and a text that is not a document reads as a source with nothing in it.
 
 ### `fake_mdix_ffi.c`
 **What it does:** A stand-in for DixScript's C library, about 130 lines, with just the functions the store calls. It understands documents of the form `@DATA( key = 5, name = "text" )` and writes the same form back.
@@ -1164,7 +1201,7 @@ A seventh check, `selftest_stock`, puts the close button and the 18 slots of the
 - `--fixed-step`, `--demo`, and `--size` exist so headless runs are repeatable and can show a held balloon. They are for CI and screenshots, and the phone never passes them.
 - The database check runs before any scene starts, and its result sits in `Game` for the overlay.
 - The heat-wobble strength starts at 0 and lives in `Game`. The wobble belongs to blasts, so it is off until something asks for it.
-The money is read when the game starts (`money_load`) and written when the game ends, and `game_money_step` runs every frame before the scene is updated.
+The library of the saves is the one that the start check loaded (`saves_library`). The money is read when the game starts (`money_load`) and written when the game ends, and `game_money_step` runs every frame before the scene is updated.
 
 ### `android_entry.odin`
 **What it does:** Exports `tv_odin_main`, the one procedure the C shim in `android/entry.c` calls. It builds a default context and calls `main`. The file only compiles for the Android target, through the `#+build linux:android` tag, so desktop builds never see it.
@@ -1570,6 +1607,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `--scene hall`, `shop`, `range` and `broker` are new. The memory of the lab is freed when the game ends, and not only when the lab is made again.
 - The black over the screen for a door uses `fade_alpha`.
 - The money is read after the loadout, stepped every frame before the scene and written when the game ends.
+- `saves_library` is set after the start check.
 
 ### `tv_ffi.odin`
 - ABI version 3 added the buttons byte to the input encoder, which changes the call, so the selftest and the local host were changed with the header.
@@ -1676,9 +1714,11 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - New. Tested with 34 deliberate changes to it, the drag and drop controller, the wall and the soap, one at a time, in a copy of the tree. Thirty-two were caught in the end. One was not at first, a wall read from slots past its end, because no test had a dispenser in such a slot, and a test was written. Two make no difference while the dispenser is the only kind of item: the check that a container takes an item when reading text, since every item is mountable and a kind that is not an item fails the stack limit as well, and an empty slot counted as holding a dispenser, since an empty slot is of no kind. Three did not compile at first and were written again.
 - Stations are items now, and `move_to` is new. Tested together with the rest.
 - Two kinds of item, `Rack` and `Cabinet`, are new, with the tags of a station.
+- `to_fields` and `from_source` were added, and the check of a stack and the emptying of a container are shared with the text (`restore_stack`, `empty_for_restore`). Four conditions of the reader, that the number of containers and of stacks was there and was not below zero, were taken out, because a missing number reads as zero and a loop over zero or less does nothing, as deliberate changes showed.
 
 ### `inventory_test.odin`
 - None recorded yet for the stations.
+- Tests were added for the stock as fields. Deliberate changes showed that the edges of a stack, a stack with no slot, a container that is not there, a container of full size, and the change of the version of a container that is read were not tried, and each is now.
 
 ### `dragdrop.odin`
 - New, and tested with the deliberate changes of `inventory.odin`.
@@ -1737,6 +1777,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - New. The file has not been written or read on a phone.
 - The placing of stations is new in this file, and the file has not been written or read on a phone. The reading of a file from before and of damaged lines is tested in `lab` and `carry`, and a headless run wrote the file after a station was put down and after one was put back, with the places that were expected.
 - The bar is a third container in the file. A file from before has none, which is an empty bar.
+- Reads and writes `tv_stock.mdix`, and falls back to `tv_stock.txt`. What follows reading is one procedure, `stock_finish`, for both kinds of file.
 
 ### `sink.odin`
 - New, and not seen on a phone. The soap bottle's place beside the basin and its size are a first guess.
@@ -1764,11 +1805,13 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - A test of mine first passed against a missing sink by accident: a station that is not there is a placement of no kind at the origin, which is the identity, so a drop at the old basin was drained as before. The tests now aim and drop at the old place after the sink has been taken away.
 - Deliberate changes to the sink and the paint station: 44, all caught in the end. Two got through at first for that reason, and two did not compile, because they left a variable unused, and were rewritten as changes of the turn and of the position alone. The drawing of the tablet and of the balloon at the paint station is in the main package and was compiled and run headless, and not seen on a phone.
 - The loadout rack and the first aid cabinet are stations now. `fixture_keepouts` has the vial racks only, `overhead_keepouts` the shelves only, `MAX_PLACED` is sixteen and `default_placed` has eleven. `can_place` hands a wall thing to `wall_place_problem`, and what a station may not be put under or on is read from the rack and the cabinet where they hang. Ten tests of the lab counted nine stations, 114 boxes or expected `Blocked_By_Fixture` for them, and were changed to count eleven, 136 and expect `Blocked_By_Station`. The test of lines that cannot be read used kind 10 as a kind that does not exist, which is the rack now, and uses 99.
+- `placed_to_fields`, `placed_from_source` and `restore_placement` were added, and the text reader uses the last.
 
 ### `placed_test.odin`
 - The test of every box of the fixtures against the keep-outs is the one that would find a fixture that was moved or forgotten. It found none in the lab as it stands.
 - The box count of the lab with the starting stations is 14 more than without them: the hot plate 2, the bath 8 and the scale 4. The bare spots of the old bench are not built any more, three boxes fewer.
 - Ten tests changed with the rack and the cabinet becoming stations (see `placed.odin`): the starting stations, the fixtures, the text of the file, the lines that are set aside, the box counts and the stations under the cabinet. The fixtures test no longer lists the rack, and the tests of the rack and the cabinet are in `wall_things_test.odin`.
+- Tests were added for the stations as fields, and a deliberate change showed that a quarter turn of -1 and the bound of the stations set aside were not tried, and they are now.
 
 ### `wall_things.odin`
 - Written in the wall delivery, from the owner's choice of the north, the south and the bottle wall.
@@ -1928,6 +1971,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 ### `store_test.odin`
 - None recorded yet.
+- Tests were added for the saves, which run with the real library as the CI step with it does.
 
 ### `fake_mdix_ffi.c`
 - None recorded yet.
@@ -2083,25 +2127,43 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `loadout_save.odin`
 - The format changed to version 2. A balloon's line has a list of `number:millilitres:purity`, and an old file is not read, which loses the balloons of anyone who had saved some under the first version. There are no such players yet.
 - None recorded yet. The file is read once, when the game starts, and written on changes. A round trip was run on the real client twice: the first run wrote a balloon with a drawing and the second read it back with the same pixels.
+- `to_fields`, `from_source` and `restore_item` were added, and the text reader uses the last.
 
 ### `loadout_save_test.odin`
 - Rewritten for version 2, with a mixture, a purity, a trace and a list of bad lines for the ingredient list.
 - None recorded yet.
+- Tests were added for the loadout as fields, and one for each part of a balloon being missing: a first version put that case past the five places that are read, so it was never tried. It had also taken the hooks to be `slot1` and up, and they are `slot0` to `slot2`.
 
 ### `loadout_file.odin`
 - None recorded yet. Not tried on the phone, where the file is in the private storage of the game. Writing a file of a few hundred kilobytes at the worst, with five drawings, has not been timed on the old phone.
+- Reads and writes `tv_loadout.mdix`, and falls back to `tv_loadout.txt`.
+
+### `saves.odin`
+- Written with the saves as DixScript documents. A scripted headless run with the real library wrote the money, the stock and the loadout as `.mdix` files (225, 1527 and 1756 bytes), and the next start read them back: a balance of 77, a balloon of 400 ml and one with a drawing, 3 stacks and 11 stations. With the library taken away it wrote the text files, and when the library came back the text files were read and documents written, so a start with the files of before loses nothing. What was only compiled and not run: a library that fails in the middle of a save, and the same on the phone.
+
+### `savefile.odin`
+- Written with the saves as DixScript documents. The first attempt wrote dotted names, which the pinned library writes and cannot read back, and the names are flat now. The read back of every write found that a quote, a backslash and a newline in a text do not survive. See `savedata.odin` for the deliberate changes to the two.
+
+### `savedata.odin`
+- Written with the saves as DixScript documents. 70 deliberate changes to the save code (this package, `savefile.odin` and the fields procedures of the money, the stock, the stations and the loadout) were tried. 64 were caught. Six survive and are equivalent or cannot happen with the pinned library: taking out the check of a name before the builder (the read back catches it), three changes to the read back of numbers and of whether a value was found (the library does not lose them, and the guard is for one that would), a kind of 0 allowed in a stack (no container takes it), and every stack written as a count of one (every stack is one).
+
+### `savedata_test.odin`
+- Written with `savedata.odin`. The last letter of each range was not tried at first, and a deliberate change to it survived, so `z`, `Z` and a name starting with `0` are tried now, and a text read is checked to be a copy by its address, since reading freed memory had not failed.
 
 ### `money_file.odin`
 - Written with the money loop. A scripted headless run went from the lab with a vessel of 450 ml of made dilute sulfuric acid in the hands, through the hallway to the broker, took the contract (the clock read 599.97 s), delivered the vessel (the balance went from 200 to 224, the vessel was empty and still in the hands, and the next contract, ethyl acetate, was on the board), went back to the lab (the empty vessel was in the hands again) and was knocked out (the balance went to 174, with the toast saying 50 was charged). The file that was left read balance 174, serial 2, and the next contract not taken. What was only compiled and not run: the write every 600 frames, the write when the game ends, and a contract that runs out.
+- Reads and writes `tv_money.mdix`, and falls back to `tv_money.txt`.
 
 ### `economy.odin`
 - Written with the money loop. 67 deliberate changes to this file and `economy_save.odin` were tried. Six survived the first tests. Five were answered with tests: exactly half a millilitre short of the amount, a sale rounding up as well as down (0.6 and 18.8), a serial of zero, the last compound as a contract line, and time that has gone backwards. One is equivalent and stays: `>` for `>=` on the purity, with its allowance of 0.005, differs only where a float sum falls exactly on the purity asked, and a test is not put on a float edge. One change that dropped a band left a variable unused and did not compile, and was written again.
 
 ### `economy_save.odin`
 - Written with the money loop. A first version checked the number of the compound after making it a compound, which would have let 65537 wrap round to water. It is checked before, and a line of the test pins it.
+- `to_fields` and `from_source` were added, with the check of a contract's numbers shared with the text. The first attempt in the tests used `contract_compound` 65537, which a cast would have made water, and it is refused.
 
 ### `economy_test.odin`
 - Written with `economy.odin`. The tests of the two contracts make them from the real reactions and not from numbers, so that a contract that cannot be made fails a test.
+- Tests were added for the money as fields, with a contract missing its reward, since a deliberate change showed that a missing number was not tried.
 
 ### `arena.odin`
 - `Slot` has the whole mixture and the two fields the wire needs. The practice balloon is 300 ml of tap water.

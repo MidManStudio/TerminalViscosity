@@ -7,15 +7,27 @@ package main
 
 import "core:fmt"
 import "economy"
+import "savedata"
+import "store"
 
-MONEY_FILE :: "tv_money.txt"
+MONEY_FILE :: "tv_money.mdix"
+MONEY_TEXT_FILE :: "tv_money.txt" // the file of before, which is read when there is no document and written when the library is not there
 
-// Reads the money of the player and the contract on the board. A missing file is the first run, which starts with the
-// money of a new player, and a file that is damaged gives back what could be read. It cannot stop the game.
+// Reads the money of the player and the contract on the board, from the DixScript document if there is one and else from
+// the text file of before. A missing file is the first run, which starts with the money of a new player, and a file that
+// is damaged gives back what could be read. It cannot stop the game.
 money_load :: proc(game: ^Game) {
 	economy.economy_init(&game.econ)
+	if ds, opened := saves_open(MONEY_FILE); opened {
+		defer saves_close(&ds)
+		if read, ok := economy.from_source(store.db_source(&ds)); ok {
+			game.econ = read
+			fmt.eprintfln("money: %d, from %v", game.econ.balance, MONEY_FILE)
+			return
+		}
+	}
 	io := raylib_files()
-	text, found := io.read(io.data, MONEY_FILE, context.allocator)
+	text, found := io.read(io.data, MONEY_TEXT_FILE, context.allocator)
 	if !found {
 		return
 	}
@@ -24,17 +36,23 @@ money_load :: proc(game: ^Game) {
 	if ok {
 		game.econ = read
 	}
-	fmt.eprintfln("money: %d, from %v", game.econ.balance, MONEY_FILE)
+	fmt.eprintfln("money: %d, from %v", game.econ.balance, MONEY_TEXT_FILE)
 }
 
 // Writes the money and the contract, with the seconds left on it. It is called when something changes, now and then
 // while a contract is running, and when the game is left, and a failure to write is a line of text and nothing more.
 money_save :: proc(game: ^Game) {
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	economy.to_fields(&game.econ, &f)
+	if saves_write(MONEY_FILE, &f) {
+		return
+	}
 	text := economy.serialize(&game.econ)
 	defer delete(text)
 	io := raylib_files()
-	if !io.write(io.data, MONEY_FILE, text) {
-		fmt.eprintfln("money: could not write %v", MONEY_FILE)
+	if !io.write(io.data, MONEY_TEXT_FILE, text) {
+		fmt.eprintfln("money: could not write %v", MONEY_TEXT_FILE)
 	}
 }
 

@@ -6,6 +6,7 @@
 package carry
 
 import "../chemistry"
+import "../savedata"
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
@@ -133,34 +134,94 @@ loadout_deserialize :: proc(text: string, lo: ^Loadout, store: ^Art_Store) -> (c
 		if len(fields) != 4 || fields[0] != "item" {
 			continue
 		}
-		slot := -1
-		for i in 0 ..< 2 + LOADOUT_SLOTS {
-			if place_name(i) == fields[1] {
-				slot = i
-			}
+		if restore_item(lo, store, fields[1], fields[2], fields[3]) {
+			count += 1
 		}
-		mix, parsed := ingredients_parse(fields[2])
-		if slot == -1 || !parsed {
-			continue
+	}
+	return
+}
+
+// Puts a balloon that a save names in its place, with a drawing made in the store if it had one. False, and nothing
+// changed, if the place does not exist or the ingredients cannot be read. A drawing that does not decode is left off the
+// balloon, and the balloon comes back without one.
+restore_item :: proc(lo: ^Loadout, store: ^Art_Store, place, ingredients, art: string) -> bool {
+	slot := -1
+	for i in 0 ..< 2 + LOADOUT_SLOTS {
+		if place_name(i) == place {
+			slot = i
 		}
-		item := Item {
-			used = true,
-			mix  = mix,
-		}
-		if fields[3] != "-" {
-			if bytes, ok := hex_decode(fields[3], context.temp_allocator); ok {
-				id := art_new(store)
-				if id != 0 {
-					if art_decode(bytes, art_get(store, id)) {
-						item.art = id
-					} else {
-						art_free(store, id)
-					}
+	}
+	mix, parsed := ingredients_parse(ingredients)
+	if slot == -1 || !parsed {
+		return false
+	}
+	item := Item {
+		used = true,
+		mix  = mix,
+	}
+	if art != "-" {
+		if bytes, ok := hex_decode(art, context.temp_allocator); ok {
+			id := art_new(store)
+			if id != 0 {
+				if art_decode(bytes, art_get(store, id)) {
+					item.art = id
+				} else {
+					art_free(store, id)
 				}
 			}
 		}
-		place_item(lo, slot)^ = item
-		count += 1
+	}
+	place_item(lo, slot)^ = item
+	return true
+}
+
+// The balloons as fields of a save: `item_count`, and for each balloon `item0_place`, `item0_mix` and `item0_art`, the
+// drawing in hexadecimal or a dash for none, as the text has them.
+to_fields :: proc(lo: ^Loadout, store: ^Art_Store, f: ^savedata.Fields) {
+	used := 0
+	for i in 0 ..< 2 + LOADOUT_SLOTS {
+		if place_item(lo, i).used {
+			used += 1
+		}
+	}
+	savedata.fields_put_int(f, "item_count", used)
+	n := 0
+	for i in 0 ..< 2 + LOADOUT_SLOTS {
+		item := place_item(lo, i)^
+		if !item.used {
+			continue
+		}
+		art := "-"
+		if c := art_get(store, item.art); c != nil {
+			art = hex_encode(art_encode(c, context.temp_allocator), context.temp_allocator)
+		}
+		buf: [32]u8
+		savedata.fields_put_text(f, savedata.name_of(buf[:], "item", n, "place"), place_name(i))
+		mix_text := ingredients_text(&item.mix)
+		savedata.fields_put_text(f, savedata.name_of(buf[:], "item", n, "mix"), mix_text)
+		savedata.fields_put_text(f, savedata.name_of(buf[:], "item", n, "art"), art)
+		n += 1
+	}
+}
+
+// Reads what `to_fields` wrote back into a loadout, as `loadout_deserialize` reads the text: anything it cannot read is
+// skipped and never fails the whole read. Returns how many balloons came back.
+from_source :: proc(s: savedata.Source, lo: ^Loadout, store: ^Art_Store) -> (count: int) {
+	listed, ok := savedata.source_int(s, "item_count")
+	if !ok {
+		return 0
+	}
+	buf: [32]u8
+	for n in 0 ..< clamp(listed, 0, 2 + LOADOUT_SLOTS) {
+		place, ok1 := savedata.source_text(s, savedata.name_of(buf[:], "item", n, "place"))
+		defer delete(place)
+		mix, ok2 := savedata.source_text(s, savedata.name_of(buf[:], "item", n, "mix"))
+		defer delete(mix)
+		art, ok3 := savedata.source_text(s, savedata.name_of(buf[:], "item", n, "art"))
+		defer delete(art)
+		if ok1 && ok2 && ok3 && restore_item(lo, store, place, mix, art) {
+			count += 1
+		}
 	}
 	return
 }

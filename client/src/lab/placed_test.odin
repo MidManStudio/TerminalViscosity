@@ -5,6 +5,7 @@
 
 package lab
 
+import "../savedata"
 import "core:strings"
 import "core:testing"
 
@@ -763,4 +764,123 @@ the_sink_and_the_paint_station_are_written_and_read_back_turned :: proc(t: ^test
 	testing.expect(t, found && rejected == 0, "read with nothing set aside")
 	testing.expect_value(t, back.items[0], Placement{.Sink, 1.3, -7.65, 1})
 	testing.expect_value(t, back.items[1], Placement{.Paint, 1.0, 7.55, 3})
+}
+
+@(test)
+the_stations_are_put_in_fields_and_read_back_as_they_were :: proc(t: ^testing.T) {
+	d := default_placed()
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	placed_to_fields(&d, &f)
+	src := savedata.fields_source(&f)
+	count, _ := savedata.source_int(src, "placed_count")
+	testing.expect_value(t, count, 11)
+	kind, _ := savedata.source_int(src, "placed0_kind")
+	x, _ := savedata.source_int(src, "placed0_x")
+	z, _ := savedata.source_int(src, "placed0_z")
+	quarter, _ := savedata.source_int(src, "placed0_quarter")
+	testing.expect_value(t, [4]int{kind, x, z, quarter}, [4]int{1, -3500, -7630, 0}) // the numbers of the first `placed` line of the text
+	back, found, _, rejected := placed_from_source(src)
+	testing.expect(t, found, "there was a placed_count")
+	testing.expect_value(t, rejected, 0)
+	testing.expect_value(t, back, d)
+	// A station that was moved to a position on the grid and turned comes back exactly.
+	p := Placed{}
+	px, pz, on := fit_to_zone(.Ice_Bath, 2, 3.37, 7.4)
+	testing.expect(t, on, "on a counter")
+	placed_add(&p, {.Ice_Bath, px, pz, 2})
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	placed_to_fields(&p, &g)
+	back2, found2, _, _ := placed_from_source(savedata.fields_source(&g))
+	testing.expect(t, found2, "found")
+	testing.expect_value(t, back2, p)
+}
+
+@(test)
+fields_with_no_placed_count_say_nothing_about_stations_and_an_empty_set_is_a_statement :: proc(t: ^testing.T) {
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_int(&f, "placed0_kind", 1)
+	savedata.fields_put_int(&f, "placed0_x", -3500)
+	savedata.fields_put_int(&f, "placed0_z", -7630)
+	savedata.fields_put_int(&f, "placed0_quarter", 0)
+	p, found, _, rejected := placed_from_source(savedata.fields_source(&f))
+	testing.expect(t, !found, "no placed_count")
+	testing.expect_value(t, p.count, 0)
+	testing.expect_value(t, rejected, 0)
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	savedata.fields_put_int(&g, "placed_count", 0)
+	p2, found2, _, _ := placed_from_source(savedata.fields_source(&g))
+	testing.expect(t, found2 && p2.count == 0, "an empty set is found, and empty")
+}
+
+@(test)
+stations_in_fields_that_cannot_be_read_or_cannot_stand_are_dropped_or_set_aside :: proc(t: ^testing.T) {
+	// Two on the same spot: the second cannot stand and is set aside. A kind that is none, a quarter turn past three and
+	// a place that is not in the lab are nothing to keep. A line with a part missing is skipped.
+	rows := [?][4]int {
+		{1, 8000, -7630, 0},
+		{1, 8000, -7630, 0},
+		{0, 0, 0, 0},
+		{1, 8000, -7630, 4},
+		{1, 2000, -7630, -1},
+		{1, 100001, 0, 0},
+		{2, 8000, -100001, 0},
+		{99, 0, 0, 0},
+	}
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_int(&f, "placed_count", len(rows) + 1)
+	for row, i in rows {
+		buf: [32]u8
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "kind"), row[0])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "x"), row[1])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "z"), row[2])
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "quarter"), row[3])
+	}
+	// the last has only a kind
+	savedata.fields_put_int(&f, "placed8_kind", 1)
+	p, found, set_aside, rejected := placed_from_source(savedata.fields_source(&f))
+	testing.expect(t, found, "found")
+	testing.expect_value(t, p.count, 1)
+	testing.expect_value(t, rejected, 1)
+	testing.expect_value(t, set_aside[0].kind, Station_Kind.Hot_Plate)
+}
+
+@(test)
+the_stations_that_are_set_aside_are_no_more_than_there_is_room_to_note :: proc(t: ^testing.T) {
+	// One on a spot and a good many more on the same spot: each of the rest is set aside, to as many as the list holds.
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	total := MAX_PLACED + 5
+	savedata.fields_put_int(&f, "placed_count", total)
+	for i in 0 ..< total {
+		buf: [32]u8
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "kind"), 1)
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "x"), 8000)
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "z"), -7630)
+		savedata.fields_put_int(&f, savedata.name_of(buf[:], "placed", i, "quarter"), 0)
+	}
+	p, found, _, rejected := placed_from_source(savedata.fields_source(&f))
+	testing.expect(t, found, "found")
+	testing.expect_value(t, p.count, 1)
+	testing.expect_value(t, rejected, MAX_PLACED)
+}
+
+@(test)
+a_count_of_stations_past_any_that_could_stand_is_bounded :: proc(t: ^testing.T) {
+	f: savedata.Fields
+	defer savedata.fields_destroy(&f)
+	savedata.fields_put_int(&f, "placed_count", 1_000_000_000)
+	p, found, _, rejected := placed_from_source(savedata.fields_source(&f))
+	testing.expect(t, found, "found")
+	testing.expect_value(t, p.count, 0)
+	testing.expect_value(t, rejected, 0)
+	g: savedata.Fields
+	defer savedata.fields_destroy(&g)
+	savedata.fields_put_int(&g, "placed_count", -5)
+	_, found2, _, _ := placed_from_source(savedata.fields_source(&g))
+	testing.expect(t, found2, "a negative count is found, and nothing")
 }

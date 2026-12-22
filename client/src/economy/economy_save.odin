@@ -6,6 +6,7 @@
 package economy
 
 import "../chemistry"
+import "../savedata"
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
@@ -78,6 +79,12 @@ read_contract :: proc(value: string) -> (c: Contract, ok: bool) {
 		}
 		n[i] = v
 	}
+	return contract_from_numbers(n)
+}
+
+// The contract that six numbers make, the state, the compound, the millilitres, the purity and the seconds left in
+// thousandths, and the reward. False if any is out of range.
+contract_from_numbers :: proc(n: [6]int) -> (c: Contract, ok: bool) {
 	if n[0] < 0 || n[0] > int(Contract_State.Accepted) || n[1] < 1 || n[1] > chemistry.COMPOUND_COUNT {
 		return
 	}
@@ -96,4 +103,50 @@ read_contract :: proc(value: string) -> (c: Contract, ok: bool) {
 			seconds_left = f32(n[5]) / 1000,
 		},
 		true
+}
+
+// The money as fields of a save: `balance`, `serial`, and the contract on the board as `contract_state`,
+// `contract_compound`, `contract_ml`, `contract_purity`, `contract_reward` and `contract_left`, which are the numbers of
+// the contract line of the text, the purity and the seconds in thousandths.
+to_fields :: proc(e: ^Economy, f: ^savedata.Fields) {
+	c := e.contract
+	savedata.fields_put_int(f, "balance", int(e.balance))
+	savedata.fields_put_int(f, "serial", int(e.serial))
+	savedata.fields_put_int(f, "contract_state", int(c.state))
+	savedata.fields_put_int(f, "contract_compound", int(c.compound))
+	savedata.fields_put_int(f, "contract_ml", int(c.ml))
+	savedata.fields_put_int(f, "contract_purity", int(c.min_purity * 1000 + 0.5))
+	savedata.fields_put_int(f, "contract_reward", int(c.reward))
+	savedata.fields_put_int(f, "contract_left", int(c.seconds_left * 1000 + 0.5))
+}
+
+// Reads the money from a save, as `deserialize` reads the text: it starts from a new player and overwrites what could be
+// read, a part that is wrong is skipped, a contract with any part wrong is dropped for the one before `serial`, and
+// `found` says whether anything was read at all.
+from_source :: proc(s: savedata.Source) -> (e: Economy, found: bool) {
+	economy_init(&e)
+	if n, ok := savedata.source_int(s, "balance"); ok && n >= -MONEY_LIMIT && n <= MONEY_LIMIT {
+		e.balance, found = i32(n), true
+	}
+	if n, ok := savedata.source_int(s, "serial"); ok && n >= 1 && n <= MONEY_LIMIT {
+		e.serial, found = u32(n), true
+	}
+	contract_read := false
+	names := [6]string{"contract_state", "contract_compound", "contract_ml", "contract_purity", "contract_reward", "contract_left"}
+	numbers: [6]int
+	all := true
+	for name, i in names {
+		n, ok := savedata.source_int(s, name)
+		numbers[i] = n
+		all &&= ok
+	}
+	if all {
+		if c, ok := contract_from_numbers(numbers); ok {
+			e.contract, contract_read, found = c, true, true
+		}
+	}
+	if !contract_read {
+		e.contract = contract_for(e.serial - 1)
+	}
+	return
 }

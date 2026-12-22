@@ -5,6 +5,7 @@
 
 package lab
 
+import "../savedata"
 import "core:fmt"
 import "core:math"
 import "core:strconv"
@@ -524,16 +525,61 @@ placed_deserialize :: proc(text: string) -> (p: Placed, found: bool, rejected: [
 		x_mm, ok2 := strconv.parse_int(fields[2])
 		z_mm, ok3 := strconv.parse_int(fields[3])
 		quarter, ok4 := strconv.parse_int(fields[4])
-		if !(ok1 && ok2 && ok3 && ok4) || kind < 1 || kind > int(max(Station_Kind)) || quarter < 0 || quarter > 3 || abs(x_mm) > 100000 || abs(z_mm) > 100000 {
-			continue // nothing that is a station: there is nothing to keep
-		}
-		pl := Placement{Station_Kind(kind), f32(x_mm) / 1000, f32(z_mm) / 1000, u8(quarter)}
-		if can_place(&p, pl.kind, pl.x, pl.z, pl.quarter) == .None && placed_add(&p, pl) {
+		if !(ok1 && ok2 && ok3 && ok4) {
 			continue
 		}
-		if rejected_count < MAX_PLACED {
-			rejected[rejected_count] = pl
-			rejected_count += 1
+		restore_placement(&p, kind, x_mm, z_mm, quarter, &rejected, &rejected_count)
+	}
+	return
+}
+
+// Puts a station that a save names where it says, if it is one and can stand there given the ones before it, and
+// otherwise counts it in `rejected`, so that it can be put somewhere else and not lost. A station that is not one, or
+// whose place is not in the lab at all, is nothing to keep.
+restore_placement :: proc(p: ^Placed, kind, x_mm, z_mm, quarter: int, rejected: ^[MAX_PLACED]Placement, rejected_count: ^int) {
+	if kind < 1 || kind > int(max(Station_Kind)) || quarter < 0 || quarter > 3 || abs(x_mm) > 100000 || abs(z_mm) > 100000 {
+		return
+	}
+	pl := Placement{Station_Kind(kind), f32(x_mm) / 1000, f32(z_mm) / 1000, u8(quarter)}
+	if can_place(p, pl.kind, pl.x, pl.z, pl.quarter) == .None && placed_add(p, pl) {
+		return
+	}
+	if rejected_count^ < MAX_PLACED {
+		rejected[rejected_count^] = pl
+		rejected_count^ += 1
+	}
+}
+
+// The stations as fields of a save: `placed_count`, and for each `placed0_kind`, `placed0_x` and `placed0_z` in
+// millimetres, and `placed0_quarter`.
+placed_to_fields :: proc(p: ^Placed, f: ^savedata.Fields) {
+	savedata.fields_put_int(f, "placed_count", p.count)
+	for i in 0 ..< p.count {
+		pl := p.items[i]
+		buf: [32]u8
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "placed", i, "kind"), int(pl.kind))
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "placed", i, "x"), int(math.round(pl.x * 1000)))
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "placed", i, "z"), int(math.round(pl.z * 1000)))
+		savedata.fields_put_int(f, savedata.name_of(buf[:], "placed", i, "quarter"), int(pl.quarter))
+	}
+}
+
+// Reads what `placed_to_fields` wrote, as `placed_deserialize` reads the text. `found` is whether there was a
+// `placed_count` at all, and if there was not, nothing else is read.
+placed_from_source :: proc(s: savedata.Source) -> (p: Placed, found: bool, rejected: [MAX_PLACED]Placement, rejected_count: int) {
+	count, ok := savedata.source_int(s, "placed_count")
+	if !ok {
+		return
+	}
+	found = true
+	buf: [32]u8
+	for i in 0 ..< clamp(count, 0, 4 * MAX_PLACED) {
+		kind, ok1 := savedata.source_int(s, savedata.name_of(buf[:], "placed", i, "kind"))
+		x_mm, ok2 := savedata.source_int(s, savedata.name_of(buf[:], "placed", i, "x"))
+		z_mm, ok3 := savedata.source_int(s, savedata.name_of(buf[:], "placed", i, "z"))
+		quarter, ok4 := savedata.source_int(s, savedata.name_of(buf[:], "placed", i, "quarter"))
+		if ok1 && ok2 && ok3 && ok4 {
+			restore_placement(&p, kind, x_mm, z_mm, quarter, &rejected, &rejected_count)
 		}
 	}
 	return
