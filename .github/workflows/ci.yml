@@ -97,6 +97,8 @@ jobs:
         run: odin test client/src/carry -vet -strict-style
       - name: Economy tests
         run: odin test client/src/economy -vet -strict-style
+      - name: Savedata tests
+        run: odin test client/src/savedata -vet -strict-style
       - name: Chemistry tests
         run: odin test client/src/chem -vet -strict-style
       - name: Effects tests
