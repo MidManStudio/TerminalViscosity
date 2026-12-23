@@ -1310,17 +1310,18 @@ Hit points: a player with none is knocked out and one with one is not, the blend
 **What it does:** The basket is ahead, to the left of and below the eyes of a player who looks toward -z, and it turns with a quarter turn of the view. The balloons sit side by side from left to right at 0.07 m, centred, the first slot on the left whichever way the player faces. Each is inside the walls, clear of the sides by a balloon's half width, and over the floor. The numbers are pinned.
 
 ### `reload.odin`
-**What it does:** The used-up balloons and the reload, in package `arena`, as functions of the slots and the thrower. `throw_spent` uses the chosen balloon up after a throw and chooses the next slot that still holds one, going on from the one used and wrapping round; when there is none the choice stays. `basket_empty`, `basket_short` and `slots_held` say what the basket holds against what the match started with. `reload_start` starts a reload when the basket is short and none is going, and lets go of a throw that was being charged. `reload_step` runs it on, and when the 2 s are over fills the basket from the slots the match started with and chooses the first balloon. `can_throw` is false during a reload and with nothing chosen.
+**What it does:** The used-up balloons and the reload, in package `arena`, as functions of the slots and the thrower. `throw_spent` uses the chosen balloon up after a throw and chooses the next slot that still holds one, going on from the one used and wrapping round; when there is none the choice stays. `basket_empty`, `basket_short` and `slots_held` say what the basket holds against what the match started with. `reload_start` starts a reload when the basket is short and none is going, and lets go of a throw that was being charged. `reload_if_empty` starts that same reload with no press once the basket holds nothing. `reload_step` runs it on, and when the 2 s are over fills the basket from the slots the match started with and chooses the first balloon. `can_throw` is false during a reload and with nothing chosen.
 
 **Decisions:**
 - The owner said an empty basket needs a reload. Nothing else was said, so a reload gives back what the match started with, after a wait, for nothing, because nothing is used up in the lab yet. A basket that is short but not empty can be reloaded too, which is an assumption.
+- The owner said reloading should be automatic once out of ammo. The button and the R key stay, to top up a short basket early, which is an assumption.
 - The 2 s is a first guess. Nothing can be thrown during it.
 - The balloons in the match are used up in the client, which keeps the slots. The world does not know about them yet.
 
 **Tests:** `reload_test.odin`.
 
 ### `reload_test.odin`
-**What it does:** A thrown balloon is used up and the next is chosen, going on and wrapping round, and the last leaves the basket empty and the choice where it was. A throw with nothing chosen uses nothing up. A reload starts only for a short basket and not twice, lets go of a charge, blocks throws while it goes, takes its 2 s, and then fills the basket and chooses the first balloon and leaves nothing going. A basket is short by what it came with and not by which slots.
+**What it does:** A thrown balloon is used up and the next is chosen, going on and wrapping round, and the last leaves the basket empty and the choice where it was. A throw with nothing chosen uses nothing up. A reload starts only for a short basket and not twice, starts by itself only for an empty one, lets go of a charge, blocks throws while it goes, takes its 2 s, and then fills the basket and chooses the first balloon and leaves nothing going. A basket is short by what it came with and not by which slots.
 
 ### `bot_move_test.odin`
 **What it does:** A bot dashes the way it sidesteps, with the dash across the path of the balloon, once for each sidestep, waits for its dash to be ready and then dashes, never dashes when it sees nothing or is knocked out or has no chance, and dashes in about half of its sidesteps as it is played (70 to 130 of 200). The way it dashes follows its push and heading, and a push as much to the side as ahead goes to the side. It flies every 5 to 10 s for 0.5 to 1.2 s, never starts with under 0.6 of a tank, and stops when the tank is empty. Every bot has its own first flight, and the dash and flight choices leave its other choices as they were: two bots of one seed, one with all of them and one with none, throw and walk and jump the same.
@@ -1416,7 +1417,7 @@ A finger on the throw pad charges the throw and turns the view by how far the fi
 
 The basket is drawn with the other balloons, in the 3D part, from the same view directions the balloon in the hand uses.
 
-**Reload.** The reload button is the eighth button in the list given to the controls and sits above the jump button. A press, or the R key, starts a reload if the basket is short, and a thrown balloon is used up only when the world took the throw. A toast says when the basket is empty, when a reload begins and when the basket is full again.
+**Reload.** The reload button is the eighth button in the list given to the controls and sits above the jump button. A press, or the R key, starts a reload if the basket is short, and throwing the last balloon starts one by itself. A thrown balloon is used up only when the world took the throw. A toast says when a reload begins and when the basket is full again.
 
 **Aim assist.** `tracker_update` runs each frame on the view. When the throw is let go, `assist_aim` bends the direction for the power it was charged to, and the world gets that direction. Every frame the same is worked out for the strength charged to now, a tap when not charging, for the ring on the screen, and not at all while the player is down, choking or reloading or has nothing to throw.
 
@@ -2213,9 +2214,11 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 ### `reload.odin`
 - New. The scene was tried headless: three throws used the three balloons up, the basket was empty, a second press during a reload did nothing, and 2 s later the three were back and the first was chosen.
+- An empty basket waited for a press. Throwing the last balloon now starts the reload (`reload_if_empty`). Not seen on a phone.
 
 ### `reload_test.odin`
 - Written with `reload.odin`. 38 deliberate changes of this and of the bot movement were all caught. One change of the loop that finds the next slot, to run one step longer, cannot be caught and was left: it comes back to the slot that was just used up, which holds nothing.
+- A test for the reload that starts by itself was added.
 
 ### `bot_move_test.odin`
 - Written with the bot movement. The first test of the share of sidesteps that are dashes found 0 of 200 because the helper that makes a bot gave every bot the same stream for its dashes, and it now gives each its own. A condition in the flight, that no flight is going when a new one starts, was redundant, since a flight is shorter than the wait, and was taken out.
@@ -2287,6 +2290,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The basket holds what is left of the slots, and `a.full` keeps what the match started with for a reload.
 - The throw is bent by the assist, and the ring is drawn from the camera's own directions, which include the shake of a blast, and not from the look.
 - The cloud's reach and time come from the world. It had been 1.2 m wide for 4 s whatever the burst, and the 4 s was only agreed by the same number in two places. A death is drawn from the player's own place and heading when they were knocked out, not from where they are after, which is the same.
+- An empty basket asked for a press to reload. It now reloads by itself, and the toast and the hint line say so.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.

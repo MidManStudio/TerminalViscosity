@@ -8,6 +8,7 @@ package arena
 import "../carry"
 
 // The balloons in the basket are used up when they are thrown, and a basket that is short is filled again by a reload.
+// An empty basket starts its reload by itself.
 // A reload gives back the balloons the player came in with, the loadout of `slots_from_loadout`, after a wait.
 
 RELOAD_S :: f32(2) // seconds a reload takes, a first guess
@@ -70,6 +71,12 @@ reload_start :: proc(r: ^Reload, t: ^Thrower, slots, full: ^[carry.LOADOUT_SLOTS
 	r.left = RELOAD_S
 	thrower_cancel(t)
 	return true
+}
+
+// Starts a reload by itself once the last balloon is gone, so an empty basket needs no press. A short basket that
+// still holds one is left alone. Says whether it started.
+reload_if_empty :: proc(r: ^Reload, t: ^Thrower, slots, full: ^[carry.LOADOUT_SLOTS]Slot) -> bool {
+	return basket_empty(slots) && reload_start(r, t, slots, full)
 }
 
 // Runs a reload on by `dt` seconds. When it is over the basket is full again and the first balloon is chosen. Says

@@ -356,7 +356,8 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		arena.thrower_cancel(&a.thrower)
 		throw_down = false
 	}
-	// A reload fills the basket again after a wait, and nothing is thrown during it. A balloon that is thrown is used up.
+	// A balloon that is thrown is used up. A reload fills the basket again after a wait, and nothing is thrown during it.
+	// A press reloads a short basket, and an empty one reloads by itself.
 	if reload_pressed && arena.reload_start(&a.reload, &a.thrower, &a.slots, &a.full) {
 		arena_toast(a, "reloading")
 		throw_down = false
@@ -373,8 +374,8 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 			arena_toast(a, "the throw was refused")
 		} else {
 			arena.throw_spent(&a.thrower, &a.slots)
-			if arena.basket_empty(&a.slots) {
-				arena_toast(a, "the basket is empty: press reload")
+			if arena.reload_if_empty(&a.reload, &a.thrower, &a.slots, &a.full) {
+				arena_toast(a, "out of balloons: reloading")
 			}
 		}
 	}
@@ -511,7 +512,7 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	size := max(i32(18), game.screen_h / 36)
 	draw_switch_button(w, h, "lab")
 	when ODIN_PLATFORM_SUBTARGET == .Android {
-		rl.DrawText("left thumb walks (all the way out shows dash), right thumb looks, round pad throws, tap jump twice to fly, reload when empty", 20, 20, size, {40, 52, 66, 255})
+		rl.DrawText("left thumb walks (all the way out shows dash), right thumb looks, round pad throws, tap jump twice to fly, empty reloads itself", 20, 20, size, {40, 52, 66, 255})
 	} else {
 		rl.DrawText("WASD walk, shift dashes, mouse looks, space jumps (twice and hold to fly), E or the round pad throws, R reloads, 1 2 3 choose", 20, 20, size, {40, 52, 66, 255})
 	}

@@ -142,3 +142,23 @@ a_reload_leaves_nothing_going_and_takes_two_seconds :: proc(t: ^testing.T) {
 	testing.expect(t, reload_step(&r, &th, &s, &full, RELOAD_S + 0.5), "a step longer than what is left ends it")
 	testing.expect_value(t, r.left, 0)
 }
+
+@(test)
+an_empty_basket_reloads_with_no_press_and_a_short_one_waits_for_one :: proc(t: ^testing.T) {
+	full := ready_slots({true, true, true})
+	s := ready_slots({false, true, false})
+	th := Thrower {
+		selected = 1,
+	}
+	r: Reload
+	testing.expect(t, !reload_if_empty(&r, &th, &s, &full), "one balloon left is not out of balloons")
+	testing.expect(t, !reloading(r))
+	throw_spent(&th, &s)
+	testing.expect(t, reload_if_empty(&r, &th, &s, &full), "the last one gone starts it")
+	testing.expect_value(t, r.left, RELOAD_S)
+	testing.expect(t, !reload_if_empty(&r, &th, &s, &full), "and only once")
+	// A match that came with no balloons has none to give back.
+	none := ready_slots({false, false, false})
+	r = {}
+	testing.expect(t, !reload_if_empty(&r, &th, &none, &none))
+}
