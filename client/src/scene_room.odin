@@ -13,6 +13,7 @@ import "dragdrop"
 import "chemistry"
 import "core:fmt"
 import "core:math"
+import "core:slice"
 import "core:time"
 import "economy"
 import "effects"
@@ -57,6 +58,13 @@ Room :: struct {
 	oven:        carry.Oven, // the reaction oven
 	spout:       bool, // the held vessel is near the spout of the oven, with product to fill it
 	spout_rest:  int, // a vessel standing on the tray under the spout, which the pour button fills, or -1
+	still:        carry.Still, // the water still
+	still_open:   bool, // its screen is showing, and the lab is paused
+	still_down:   bool, // a finger was on its big button last frame
+	still_result: carry.Still_Result, // what the run on that screen caught
+	still_spout:  bool, // the held vessel is near the spout of the still
+	still_rest:   int, // a vessel standing on the tray of the still, or -1
+	cheat_open:   bool, // the cheat panel is showing, and the lab is paused
 	loadout_view: Loadout_View,
 	painting:    bool, // the drawing screen is open
 	save_wanted: bool, // the loadout has changed and is to be written
@@ -107,6 +115,10 @@ room_reset :: proc(room: ^Room) {
 	carry.health_init(&room.health)
 	carry.filler_init(&room.filler)
 	carry.oven_init(&room.oven)
+	carry.still_init(&room.still)
+	room.still_open = false
+	room.still_spout = false
+	room.still_rest = -1
 	effects.reset(&room.fx)
 	room.blast_flash = 0
 	room.pour_target = -1
@@ -536,8 +548,10 @@ room_load :: proc(game: ^Game) -> rawptr {
 	carry.health_init(&room.health)
 	carry.filler_init(&room.filler)
 	carry.oven_init(&room.oven)
+	carry.still_init(&room.still)
 	if arrived && memory != nil {
 		room.health, room.filler, room.oven, room.first_aid = memory.health, memory.filler, memory.oven, memory.first_aid
+		room.still = memory.still
 	}
 	free(game.lab_memory) // used, or from a visit that was not through a door, which is no use
 	game.lab_memory = nil
@@ -555,6 +569,7 @@ room_load :: proc(game: ^Game) -> rawptr {
 	room.pour_target = -1
 	room.valve = -1
 	room.spout_rest = -1
+	room.still_rest = -1
 	pointers: Pointers
 	platform_pointers(&pointers)
 	controls_init(&room.controls, &pointers)
@@ -576,7 +591,7 @@ room_unload :: proc(game: ^Game, state: rawptr) {
 	// Out through a door, the lab is let go, and what is on its counters is kept for when the player is back.
 	if game.arrival.valid && game.arrival.place != .Lab {
 		game.lab_memory = new(Lab_Memory)
-		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, health = room.health, first_aid = room.first_aid}
+		game.lab_memory^ = {props = room.props, filler = room.filler, oven = room.oven, still = room.still, health = room.health, first_aid = room.first_aid}
 		if vessel, held := carry.take_held(&game.lab_memory.props); held {
 			game.carried, game.has_carried = vessel, true // a vessel in the hands goes through the door with the player
 		}
@@ -602,6 +617,7 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	room := cast(^Room)state
 	carry.filler_sync(&room.filler, &room.props.placed)
 	carry.oven_sync(&room.oven, &room.props.placed)
+	carry.still_sync(&room.still, &room.props.placed)
 	carry.station_sink_sync(&room.station, &room.props.placed)
 	w, h := f32(game.screen_w), f32(game.screen_h)
 
@@ -613,6 +629,16 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	if room.save_wanted {
 		room.save_wanted = false
 		loadout_save(game)
+	}
+
+	// With the screen of the still or the cheat panel open the lab waits, and only their buttons work.
+	if room.still_open {
+		room_still_panel(room, &pointers, w, h, dt)
+		return
+	}
+	if room.cheat_open {
+		room_cheat_panel(game, room, &pointers, w, h)
+		return
 	}
 
 	// While drawing the lab waits, and the fingers draw, choose, and turn the balloon.
@@ -686,7 +712,7 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		return
 	}
 
-	base := [10][4]f32{switch_button(w, h), grab_button(w, h), jump_button(w, h), bench_button(w, h), pour_button(w, h), book_button(w, h), speed_button(w, h), arena_button(w, h), bag_button(w, h), pickup_button(w, h)}
+	base := [11][4]f32{switch_button(w, h), grab_button(w, h), jump_button(w, h), bench_button(w, h), pour_button(w, h), book_button(w, h), speed_button(w, h), arena_button(w, h), bag_button(w, h), pickup_button(w, h), cheat_button(w, h)}
 	buttons: [HOTBAR_FIRST_BUTTON + carry.HOTBAR_SIZE][4]f32
 	for b, i in base {
 		buttons[i] = b
@@ -705,6 +731,10 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	}
 	if button_pressed(&room.controls, 7) {
 		game_switch(game, .Arena)
+		return
+	}
+	if button_pressed(&room.controls, CHEAT_BUTTON) {
+		room.cheat_open = true
 		return
 	}
 	grab_pressed := button_pressed(&room.controls, 1)
@@ -807,13 +837,16 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	room.valve = carry.dispenser_under(&room.station, &room.props)
 	room.spout = room.valve == -1 && carry.oven_spout_under(&room.oven, &room.props)
 	room.spout_rest = room.props.held == -1 ? carry.oven_rest_under(&room.oven, &room.props) : -1
-	room.props.pouring = pour_down && room.valve == -1 && !room.spout && room.props.held != -1
+	room.still_spout = room.valve == -1 && !room.spout && carry.still_spout_under(&room.still, &room.props)
+	room.still_rest = room.props.held == -1 && room.spout_rest == -1 ? carry.still_rest_under(&room.still, &room.props) : -1
+	room.props.pouring = pour_down && room.valve == -1 && !room.spout && !room.still_spout && room.props.held != -1
 
 	// Carrying: the button, or E on a desktop, grabs what the crosshair points
 	// at, or lets go of what is held.
 	carry.update(&room.props, &room.layout, &room.player, dt)
 	carry.oven_aim(&room.oven, &room.props, carry.view_of(&room.player))
 	carry.filler_aim(&room.filler, &room.props, carry.view_of(&room.player))
+	carry.still_aim(&room.still, &room.props, carry.view_of(&room.player))
 	carry.loadout_aim(&game.loadout, &room.filler, &room.props, carry.view_of(&room.player))
 	carry.first_aid_aim(&room.first_aid, &room.props, carry.view_of(&room.player))
 	carry.soap_aim(&room.soap, &room.props, carry.view_of(&room.player))
@@ -891,6 +924,10 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		case carry.oven_run_ready(&room.oven, &room.props):
 			carry.oven_start(&room.oven, carry.flow_speed(&room.props))
 			room_toast(room, "the oven is running")
+		case carry.still_run_ready(&room.still, &room.props):
+			carry.still_start(&room.still)
+			room.still_result = {}
+			room.still_open, room.still_down = true, true // a fresh press is asked for
 		case action == .Paint:
 			room.painting = true
 			carry.paint_init(room.paint)
@@ -908,6 +945,8 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 			room_toast(room, "scale zeroed")
 		case carry.soap_use_ready(&room.soap, &room.props):
 			carry.soap_use(&room.soap)
+		case room.still.aimed && room.props.held == -1:
+			room_toast(room, carry.ml_of(&room.still.tank) > 0 ? "empty the receiver at the spout first" : "pour at least %d ml of water into the boiler first", int(carry.BOILER_MIN))
 		case room.props.held != -1:
 			carry.release(&room.props)
 		case:
@@ -929,6 +968,12 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		carry.oven_flow(&room.oven, &room.stream, &room.layout, dt, carry.tap_mouth(&room.props), speed)
 	} else if pour_down && room.spout_rest != -1 {
 		carry.oven_flow(&room.oven, &room.stream, &room.layout, dt, carry.oven_rest_mouth(&room.props, room.spout_rest), speed)
+	} else if pour_down && room.still_spout {
+		carry.still_flow(&room.still, &room.stream, &room.layout, dt, carry.tap_mouth(&room.props), speed)
+	} else if pour_down && room.still_rest != -1 {
+		carry.still_flow(&room.still, &room.stream, &room.layout, dt, carry.oven_rest_mouth(&room.props, room.still_rest), speed)
+	} else if carry.still_pour_ready(&room.still, &room.props) {
+		carry.pour_flow_to(&room.props, &room.stream, &room.layout, dt, carry.still_mouth(&room.still), true)
 	} else if carry.filler_pour_ready(&room.filler, &room.props) {
 		carry.pour_flow_to(&room.props, &room.stream, &room.layout, dt, carry.filler_mouth(&room.filler), true)
 	} else if carry.oven_pour_ready(&room.oven, &room.props) {
@@ -949,6 +994,10 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	for i in 0 ..< carry.oven_capture(&room.stream, &room.oven, &oven_events) {
 		room_oven_event(room, oven_events[i])
 	}
+	if refused := carry.still_capture(&room.stream, &room.still); refused != 0 {
+		room_toast(room, "the still takes water only, %v is turned away", chem.compound_name(refused))
+	}
+	carry.still_update(&room.still, dt)
 	carry.stream_drain(&room.stream, &room.props.placed)
 	room_oven_event(room, carry.oven_update(&room.oven, dt))
 	room_oven_effects(room, dt)
@@ -1022,6 +1071,7 @@ room_draw :: proc(game: ^Game, state: rawptr) {
 	stations_draw(&room.filler, &game.loadout, &room.props.placed)
 	tablet_draw(&room.loadout_view, &game.loadout, &room.props.placed)
 	oven_draw(&room.oven)
+	still_draw(&room.still)
 	blueprint_draw(&room.blueprint)
 	forward := linalg_normalize(camera.target - camera.position)
 	cam_right := linalg_normalize(linalg_cross(forward, {0, 1, 0}))
@@ -1067,6 +1117,8 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_filler_readout(w, h, &room.filler, lines)
 	} else if room.oven.aimed && room.pour_target == -1 {
 		draw_oven_readout(w, h, &room.oven, lines)
+	} else if room.still.aimed && room.pour_target == -1 {
+		draw_still_readout(w, h, &room.still, lines, room.props.held != -1 && !room.still.near)
 	} else if room.first_aid.aimed && room.pour_target == -1 {
 		draw_first_aid_readout(w, h, &room.first_aid, &room.health, lines)
 	} else if room.soap.aimed && room.pour_target == -1 {
@@ -1088,6 +1140,8 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_station_button(w, h, "place", room.blueprint.ok)
 	case carry.oven_run_ready(&room.oven, &room.props):
 		draw_run_button(w, h)
+	case carry.still_run_ready(&room.still, &room.props):
+		draw_station_button(w, h, "distil", true)
 	case action != .None:
 		draw_action_button(w, h, balloon_action_label(action))
 	case carry.loadout_hands_full(&game.loadout):
@@ -1100,6 +1154,8 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	case room.soap.aimed && room.props.held == -1:
 		label, ready := soap_label(&room.soap)
 		draw_station_button(w, h, label, ready)
+	case room.still.aimed && room.props.held == -1:
+		draw_station_button(w, h, "distil", false)
 	case:
 		draw_grab_button(w, h, state)
 	}
@@ -1110,10 +1166,12 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	switch {
 	case room.blueprint.active:
 		label, ready = "cancel", true
-	case room.valve != -1 || room.spout || room.spout_rest != -1:
+	case room.valve != -1 || room.spout || room.spout_rest != -1 || room.still_spout || room.still_rest != -1:
 		label, ready = "fill", true
 	case room.pour_target != -1:
 		label, ready = "mix", true
+	case carry.still_pour_ready(&room.still, &room.props):
+		label, ready = "boiler", true
 	case carry.filler_pour_ready(&room.filler, &room.props):
 		label, ready = "balloon", true
 	case carry.oven_pour_ready(&room.oven, &room.props):
@@ -1137,6 +1195,14 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_book_nav(pickup_button(w, h), "pick up", carry.pickup_ready(&room.pickup, &room.props))
 	}
 	controls_draw(&room.controls, w, h)
+	draw_cheat_button(w, h)
+	if room.still_open {
+		draw_still_panel(w, h, &room.still, room.still_result, room.still_down)
+	}
+	if room.cheat_open {
+		labels := LAB_CHEATS
+		draw_cheat_panel(w, h, "lab cheats", slice.enumerated_array(&labels), nil)
+	}
 	if room.menu_open {
 		draw_book(w, h, room.menu_page)
 	}
@@ -1152,4 +1218,86 @@ linalg_normalize :: proc(v: Vec3) -> Vec3 {
 
 linalg_cross :: proc(a, b: Vec3) -> Vec3 {
 	return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}
+}
+
+// The screen of the water still. The lab waits while it is open: the big button is held to heat and tapped to switch
+// the receiver, and close stops the run where it is. Any finger counts, so a resting thumb does not get in the way.
+room_still_panel :: proc(room: ^Room, pointers: ^Pointers, w, h, dt: f32) {
+	b := still_action_button(w, h)
+	down := false
+	for i in 0 ..< pointers.count {
+		down = down || inside(pointers.items[i].pos, b)
+	}
+	when ODIN_PLATFORM_SUBTARGET != .Android {
+		down = down || rl.IsKeyDown(.SPACE)
+	}
+	tapped := down && !room.still_down
+	room.still_down = down
+	closed := rl.IsMouseButtonPressed(.LEFT) && inside(platform_mouse_position(), book_close_button(w, h))
+	s := &room.still
+	switch s.stage {
+	case .Heating:
+		carry.still_heat_step(s, down, dt)
+	case .Cutting:
+		if tapped {
+			carry.still_switch(s)
+		}
+		if done, result := carry.still_cut_step(s, dt); done {
+			room.still_result = result
+		}
+	case .Idle:
+		closed = closed || tapped
+	}
+	if closed {
+		if stopped := carry.still_stop(s); stopped.ml > 0 {
+			room_toast(room, "%d ml of %v water is in the receiver", int(stopped.ml + 0.5), carry.water_grade(stopped.purity))
+		}
+		room.still_open = false
+		controls_init(&room.controls, pointers) // the finger that closed it must not start walking
+	}
+}
+
+Lab_Cheat :: enum {
+	Money_Up,
+	Money_Down,
+	Heal,
+	Water_In_Still,
+}
+
+LAB_CHEATS :: [Lab_Cheat]cstring {
+	.Money_Up       = "+$100",
+	.Money_Down     = "-$100",
+	.Heal           = "full heal",
+	.Water_In_Still = "500 ml in still",
+}
+
+CHEAT_MONEY :: 100
+
+room_cheat_panel :: proc(game: ^Game, room: ^Room, pointers: ^Pointers, w, h: f32) {
+	picked, closed := cheat_press(w, h, len(Lab_Cheat))
+	if picked >= 0 {
+		switch Lab_Cheat(picked) {
+		case .Money_Up:
+			economy.pay(&game.econ, CHEAT_MONEY)
+			money_save(game)
+			room_toast(room, "cheat: $%d added", CHEAT_MONEY)
+		case .Money_Down:
+			economy.charge(&game.econ, CHEAT_MONEY)
+			money_save(game)
+			room_toast(room, "cheat: $%d taken", CHEAT_MONEY)
+		case .Heal:
+			carry.health_init(&room.health)
+			room_toast(room, "cheat: healed")
+		case .Water_In_Still:
+			if room.still.stage == .Idle && room.still.standing {
+				carry.still_take_drop(&room.still, u16(chemistry.Id.Water), 500, carry.SINK_PURITY)
+				room_toast(room, "cheat: the boiler holds %d ml", int(room.still.boiler_ml + 0.5))
+			}
+		}
+		closed = true
+	}
+	if closed {
+		room.cheat_open = false
+		controls_init(&room.controls, pointers)
+	}
 }

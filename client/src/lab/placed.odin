@@ -33,6 +33,7 @@ Station_Kind :: enum u8 {
 	Paint,
 	Rack,
 	Cabinet,
+	Still, // added last, so that the numbers in the save files of before still mean what they did
 }
 
 // One station standing: what it is, where the middle of it is, and how many quarter turns it has been turned from
@@ -74,9 +75,10 @@ default_placed :: proc() -> Placed {
 	p.items[6] = OVEN_START
 	p.items[7] = SINK_START
 	p.items[8] = PAINT_START
-	p.items[9] = RACK_START
-	p.items[10] = CABINET_START
-	p.count = 11
+	p.items[9] = STILL_START // before the wall things, which tests and saves of before expect last
+	p.items[10] = RACK_START
+	p.items[11] = CABINET_START
+	p.count = 12
 	return p
 }
 
@@ -121,7 +123,7 @@ station_plate :: proc(kind: Station_Kind) -> Rect {
 		return {-0.8, -0.35, 0.8, 0.35} // the floor inside it
 	case .Sink:
 		return {-0.25, -0.5, 0.25, 0.5} // the basin
-	case .Incinerator, .Filler, .Oven, .Paint, .Rack, .Cabinet, .None: // no vessel stands on these
+	case .Incinerator, .Filler, .Oven, .Paint, .Rack, .Cabinet, .Still, .None: // no vessel stands on these
 	}
 	return {}
 }
@@ -152,6 +154,8 @@ station_body :: proc(kind: Station_Kind) -> Rect {
 		return {-0.75, -0.62, 0.75, 0.08} // the board and the arms with the hooks, as far from the wall as the hooks reach
 	case .Cabinet:
 		return {-0.30, -0.06, 0.30, 0.11} // the cabinet, with the room that its doors open into
+	case .Still:
+		return {-0.65, -0.3, 0.65, 0.3} // the heater, the condenser, the receiver and the tray under the spout
 	case .None:
 	}
 	return {}
@@ -172,6 +176,8 @@ station_height :: proc(kind: Station_Kind) -> f32 {
 		return HOOD_TOP - COUNTER_HEIGHT
 	case .Filler:
 		return 0.64
+	case .Still:
+		return 0.55
 	case .Oven:
 		return 0.6
 	case .Sink:
@@ -195,7 +201,7 @@ station_top :: proc(kind: Station_Kind) -> f32 {
 		return HOOD_TOP + 0.08
 	case .Filler:
 		return 1.75
-	case .Oven:
+	case .Oven, .Still:
 		return 1.7
 	case .Sink:
 		return 1.6
@@ -263,7 +269,7 @@ station_origin :: proc(kind: Station_Kind) -> (x, z: f32) {
 		return RACK_START.x, RACK_START.z
 	case .Cabinet:
 		return CABINET_START.x, CABINET_START.z
-	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .None:
+	case .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Still, .None:
 	}
 	return 0, 0
 }
@@ -619,6 +625,8 @@ add_placed :: proc(l: ^Layout, p: Placed) {
 			add_loadout_rack(l)
 		case .Cabinet:
 			add_first_aid(l)
+		case .Still:
+			add_still(l)
 		case .None:
 		}
 		l.xform = {}

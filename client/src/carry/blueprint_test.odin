@@ -585,7 +585,7 @@ the_incinerator_is_picked_up_turned_and_put_down_on_the_south_counter :: proc(t:
 	bp: Blueprint
 	testing.expect(t, blueprint_pick_up(&bp, props, index), "picked up")
 	testing.expect_value(t, bp.kind, lab.Station_Kind.Incinerator)
-	testing.expect_value(t, props.placed.count, 10)
+	testing.expect_value(t, props.placed.count, 11)
 	_, standing := lab.placed_find(&props.placed, .Incinerator)
 	testing.expect(t, !standing, "it is off the counter while it is carried")
 	// Over the fill station it is red, and says why.
@@ -597,7 +597,7 @@ the_incinerator_is_picked_up_turned_and_put_down_on_the_south_counter :: proc(t:
 	blueprint_aim(&bp, props, eye_at_south_counter(7.3, 7.63))
 	testing.expect(t, bp.ok, "ok between the fill station and the rack")
 	testing.expect(t, blueprint_place(&bp, props), "put down")
-	testing.expect_value(t, props.placed.count, 11)
+	testing.expect_value(t, props.placed.count, 12)
 	pl, standing_now := lab.placed_find(&props.placed, .Incinerator)
 	testing.expect(t, standing_now, "it stands again")
 	testing.expect(t, near(pl.x, 7.3, 0.001) && near(pl.z, 7.65, 0.021) && pl.quarter == 1, "where it was put, turned a quarter")

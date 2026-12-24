@@ -122,11 +122,11 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 **Proposed.**
 - Purity is a number from 0 to 1 that every liquid in a vessel carries, not only water. The bands of it have names, and reactions can ask for a band. For water the bands are sink water (below 0.5), distilled water (0.5 up to 0.95) and ultra pure water (0.95 and over). The bands live in the page of the compound (see `docs/REACTIONS.md`), so they can be moved by editing data.
 - Sink water comes out of the tap at a fixed purity inside the sink band. Pouring two lots of the same compound together gives the mean of the two purities, weighted by volume.
-- The mini-game is a thing of the distillation station. Until that station exists, there is no way to get past sink water.
+- The mini-game is a thing of the distillation station, the water still. It has two stages, which the owner chose: hold the heat in a band, then switch the receiver to catch the clean middle of what comes over. Skill decides between distilled and ultra pure water.
 
 **Open.**
 - What washing hands does. Nothing in the game yet needs clean hands.
-- The rules of the mini-game, and which levels of purity it can reach.
+- The numbers of the mini-game: the band, the times and how strictly ultra pure is judged.
 - Whether purity is shown as a number, as a band name, or both.
 - What the sink's soap is for beyond washing hands.
 

@@ -32,6 +32,7 @@ Local_Host :: struct {
 	dash:       arena.Dash, // a dash that was asked for and has not been sent yet: it goes out for one tick, then it is cleared
 	bots:       [MAX_BOTS]Host_Bot, // the stand-ins for other players, the first `bot_count` of them
 	bot_count:  int,
+	bots_still: bool, // a cheat: the bots neither move nor throw, so that a throw can be tried on them
 	pending:    f32, // seconds of the frame clock not yet stepped
 	prev, curr: arena.Match_View, // the last two ticks
 	out:        arena.Match_View, // what the scene is shown
@@ -228,6 +229,9 @@ local_bot_tick :: proc(h: ^Local_Host) {
 	for i in 0 ..< h.bot_count {
 		b := &h.bots[i]
 		act := arena.bot_step(&b.bot, &h.curr, b.id, TICK_DT)
+		if h.bots_still {
+			act = {input = {yaw = act.input.yaw}}
+		}
 		local_send(h, b.id, act.input)
 		if act.throw {
 			local_throw(h, b.id, {slot = 0, burst = chemistry.PLAIN_BURST, harm = chemistry.PLAIN_HARM, compound = u16(chemistry.Id.Water), ml = arena.PRACTICE_ML, dir = act.dir, power = act.power})

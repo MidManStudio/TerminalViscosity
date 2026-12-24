@@ -89,6 +89,7 @@ selftest :: proc() -> int {
 	selftest_arena_bots(&failures)
 	selftest_arena_layout(&failures)
 	selftest_lab_equipment(&failures)
+	selftest_panels(&failures)
 	selftest_paint_screen(&failures)
 	selftest_book(&failures)
 	selftest_stock(&failures)
@@ -542,7 +543,7 @@ selftest_arena_layout :: proc(failures: ^int) {
 	all_on, none_over, round_ok := true, true, true
 	for s in screens {
 		w, h := s.x, s.y
-		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h), arena_dash_button(w, h), fuel_bar(w, h), arena_reload_button(w, h)}
+		boxes := [?][4]f32{switch_button(w, h), throw_button(w, h), arena_jump_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), health_bar(w, h), arena_dash_button(w, h), fuel_bar(w, h), arena_reload_button(w, h), cheat_button(w, h)}
 		for b, i in boxes {
 			if !box_on_screen(b, w, h) {
 				all_on = false
@@ -563,6 +564,40 @@ selftest_arena_layout :: proc(failures: ^int) {
 	check(failures, all_on, "every arena button is on the screen, on every screen shape")
 	check(failures, none_over, "and no arena button lies on another")
 	check(failures, round_ok, "the fire stick is a circle in a square box")
+}
+
+// The screens over the lab and the arena: the water still's and the cheat panel's. Their buttons are on the screen, are
+// big enough for a thumb, and lie on no other button of the same screen.
+selftest_panels :: proc(failures: ^int) {
+	check :: proc(failures: ^int, ok: bool, what: string) {
+		if ok {
+			fmt.printf("ok    %s\n", what)
+		} else {
+			fmt.printf("FAIL  %s\n", what)
+			failures^ += 1
+		}
+	}
+	screens := [?][2]f32{{1600, 720}, {1280, 720}, {1024, 600}, {800, 480}, {2400, 1080}, {1000, 1000}}
+	fits := true
+	for s in screens {
+		w, h := s.x, s.y
+		action, close := still_action_button(w, h), book_close_button(w, h)
+		gauge, bar := still_gauge(w, h), still_progress_bar(w, h)
+		fits &&= box_on_screen(action, w, h) && action.w >= 44 && close.w >= 44 && box_on_screen(gauge, w, h)
+		fits &&= !boxes_overlap(action, close) && !boxes_overlap(action, gauge) && !boxes_overlap(action, bar) && !boxes_overlap(gauge, bar)
+		for i in 0 ..< ARENA_CHEATS {
+			b := cheat_box(w, h, i)
+			fits &&= box_on_screen(b, w, h) && b.w >= 44 && !boxes_overlap(b, close)
+			for j in 0 ..< i {
+				fits &&= !boxes_overlap(b, cheat_box(w, h, j))
+			}
+		}
+		if !fits {
+			fmt.printf("      %vx%v: a button of the still or the cheat panel does not fit\n", w, h)
+			break
+		}
+	}
+	check(failures, fits, "the buttons of the still and of the cheat panel fit on every screen shape")
 }
 
 // Checks that the drawing screen puts the balloon where its layout leaves room for it: the
@@ -804,7 +839,13 @@ selftest_stock :: proc(failures: ^int) {
 			none_over = false
 		}
 		// The bar along the bottom of the lab is on the screen, at least 44 pixels across, and lies on none of the buttons.
-		lab_buttons := [10][4]f32{switch_button(w, h), grab_button(w, h), jump_button(w, h), bench_button(w, h), pour_button(w, h), book_button(w, h), speed_button(w, h), arena_button(w, h), bag, pick}
+		lab_buttons := [11][4]f32{switch_button(w, h), grab_button(w, h), jump_button(w, h), bench_button(w, h), pour_button(w, h), book_button(w, h), speed_button(w, h), arena_button(w, h), bag, pick, cheat_button(w, h)}
+		for o, j in lab_buttons {
+			if j < 10 && boxes_overlap(cheat_button(w, h), o) {
+				none_over = false
+				fmt.printf("      %vx%v: the cheat button overlaps button %d of the lab\n", w, h, j)
+			}
+		}
 		for slot_box, k in hotbar_buttons(w, h) {
 			if slot_box.z < 44 {
 				big_enough = false

@@ -593,11 +593,11 @@ stack_fields :: proc(f: ^savedata.Fields, name: string, rows: [][4]int) {
 
 @(test)
 the_edges_of_a_stack_in_fields_are_exact :: proc(t: ^testing.T) {
-	// The bag has three slots and takes anything. The last item kind is the cabinet, 12, and 13 is none. An argument goes
+	// The bag has three slots and takes anything. The last item kind is the still, 13, and 14 is none. An argument goes
 	// to 65535. A slot is 0 to 2, and a stack is one of a kind that stacks to one.
 	rows := [][4]int {
-		{0, 12, 0, 1}, // the last kind: kept
-		{1, 13, 0, 1}, // past the last kind
+		{0, 13, 0, 1}, // the last kind: kept
+		{1, 14, 0, 1}, // past the last kind
 		{1, 1, 65536, 1}, // an argument past the most
 		{-1, 1, 5, 1}, // a slot before the first
 		{3, 1, 5, 1}, // a slot at the size
@@ -611,7 +611,7 @@ the_edges_of_a_stack_in_fields_are_exact :: proc(t: ^testing.T) {
 	names := [1]string{"bag"}
 	cs := [1]^Container{&b}
 	testing.expect_value(t, from_source(savedata.fields_source(&f), names[:], cs[:]), 2)
-	testing.expect_value(t, b.slots[0], Slot{Item{.Cabinet, 0}, 1})
+	testing.expect_value(t, b.slots[0], Slot{Item{.Still, 0}, 1})
 	testing.expect_value(t, b.slots[1], Slot{})
 	testing.expect_value(t, b.slots[2], Slot{Item{.Dispenser, 65535}, 1})
 }

@@ -48,7 +48,7 @@ wall_offset :: proc(kind: Station_Kind) -> f32 {
 		return 0.10
 	case .Cabinet:
 		return 0.07
-	case .None, .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint:
+	case .None, .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint, .Still:
 	}
 	return 0
 }
@@ -61,7 +61,7 @@ wall_local_box :: proc(kind: Station_Kind) -> (low, high: Vec3) {
 		return {8.05, 1.26, 7.31}, {9.55, 1.8, 7.96}
 	case .Cabinet:
 		return FIRST_AID_AIM_LOW, FIRST_AID_AIM_HIGH
-	case .None, .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint:
+	case .None, .Hot_Plate, .Ice_Bath, .Scale, .Incinerator, .Hood, .Filler, .Oven, .Sink, .Paint, .Still:
 	}
 	return {}, {}
 }

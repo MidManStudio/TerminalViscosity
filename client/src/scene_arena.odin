@@ -27,6 +27,7 @@ SLOT_BUTTON :: 2 // slot 0; the next slots follow it
 JUMP_BUTTON :: SLOT_BUTTON + carry.LOADOUT_SLOTS
 DASH_BUTTON :: JUMP_BUTTON + 1 // only on the screen while the stick has been out at the rim
 RELOAD_BUTTON :: DASH_BUTTON + 1 // fills the basket again
+ARENA_CHEAT_BUTTON :: RELOAD_BUTTON + 1 // opens the cheat panel
 ARENA_SPLASH_SCALE :: f32(4) // bursts are drawn this many times the lab's size, or they are specks across the sand
 ARENA_BLAST_SHOWN_VOLATILITY :: f32(0.8) // an explosion is drawn as a blast of this volatility: the world does not work one out yet
 ARENA_CLOUD_RADIUS_MIN :: f32(0.6) // a cloud is drawn at least this wide, whatever its reach
@@ -85,6 +86,8 @@ Arena :: struct {
 	toast:       [96]u8,
 	toast_timer: f32,
 	bursts:      int, // balloons that have burst since the arena opened
+	cheat_open:  bool, // the cheat panel is showing, and the match is paused
+	endless:     bool, // a cheat: a thrown balloon is not used up
 }
 
 arena_toast :: proc(a: ^Arena, format: string, args: ..any) {
@@ -269,15 +272,23 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 
 	pointers: Pointers
 	platform_pointers(&pointers)
+	if a.cheat_open {
+		arena_cheat_panel(a, &pointers, w, h)
+		return
+	}
 	// The dash button takes no finger while it is not on the screen: its box is then a point off the corner.
 	dash_box := arena.dash_pad_shown(a.dash_pad) ? arena_dash_button(w, h) : [4]f32{-1, -1, 0, 0}
-	buttons := [RELOAD_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h), dash_box, arena_reload_button(w, h)}
+	buttons := [ARENA_CHEAT_BUTTON + 1][4]f32{switch_button(w, h), throw_button(w, h), slot_button(w, h, 0), slot_button(w, h, 1), slot_button(w, h, 2), arena_jump_button(w, h), dash_box, arena_reload_button(w, h), cheat_button(w, h)}
 	controls_update(&a.controls, &pointers, w, h, buttons[:], 1 << THROW_BUTTON)
 	if button_pressed(&a.controls, SWITCH_BUTTON) {
 		game_switch(game, .Lab_Room)
 		return
 	}
 	if a.host == nil {
+		return
+	}
+	if button_pressed(&a.controls, ARENA_CHEAT_BUTTON) {
+		a.cheat_open = true
 		return
 	}
 	for i in 0 ..< carry.LOADOUT_SLOTS {
@@ -372,7 +383,7 @@ arena_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		thrown := arena.host_throw(&a.table, {slot = u8(a.thrower.selected), burst = s.burst, harm = s.harm, compound = s.compound, ml = s.ml, dir = aimed.dir, power = power})
 		if !thrown {
 			arena_toast(a, "the throw was refused")
-		} else {
+		} else if !a.endless {
 			arena.throw_spent(&a.thrower, &a.slots)
 			if arena.reload_if_empty(&a.reload, &a.thrower, &a.slots, &a.full) {
 				arena_toast(a, "out of balloons: reloading")
@@ -575,4 +586,41 @@ arena_draw_ui :: proc(game: ^Game, state: rawptr) {
 	}
 	draw_toast(w, h, cstring(raw_data(a.toast[:])), a.toast_timer)
 	controls_draw(&a.controls, w, h)
+	if a.host != nil {
+		draw_cheat_button(w, h)
+	}
+	if a.cheat_open {
+		labels: [ARENA_CHEATS]cstring
+		lit: [ARENA_CHEATS]bool
+		for b, i in arena.TEST_BALLOONS {
+			labels[i] = b.name
+		}
+		labels[ARENA_CHEATS - 2], lit[ARENA_CHEATS - 2] = "bots stand still", a.host.bots_still
+		labels[ARENA_CHEATS - 1], lit[ARENA_CHEATS - 1] = "endless balloons", a.endless
+		draw_cheat_panel(w, h, "arena cheats: pick a balloon", labels[:], lit[:])
+	}
+}
+
+ARENA_CHEATS :: len(arena.TEST_BALLOONS) + 2 // the test balloons, then the two switches
+
+// The cheats of the arena. A test balloon fills the basket with one effect. The two switches stay until tapped again.
+// The match waits while the panel is open.
+arena_cheat_panel :: proc(a: ^Arena, pointers: ^Pointers, w, h: f32) {
+	picked, closed := cheat_press(w, h, ARENA_CHEATS)
+	switch {
+	case picked < 0:
+	case picked == ARENA_CHEATS - 2:
+		a.host.bots_still = !a.host.bots_still
+	case picked == ARENA_CHEATS - 1:
+		a.endless = !a.endless
+	case arena.fill_with_test_balloon(&a.thrower, &a.slots, &a.full, picked):
+		a.reload = {}
+		list := arena.TEST_BALLOONS
+		arena_toast(a, "cheat: the basket holds %v", list[picked].name)
+		closed = true
+	}
+	if closed {
+		a.cheat_open = false
+		controls_init(&a.controls, pointers)
+	}
 }

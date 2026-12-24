@@ -12,7 +12,6 @@ PORT_CAPACITY :: f32(500) // ml one port holds
 TANK_CAPACITY :: f32(2000) // what the four ports make together, so the tank always fits a run
 OVEN_RUN_TIME :: f32(6) // seconds a run takes at normal speed
 OVEN_CAPTURE_PAD :: f32(0.015) // how far outside a funnel a falling drop still goes in
-OVEN_SPOUT_FLOW :: f32(110) // ml a second out of the spout, at normal speed
 REFUSED_GAP :: f32(1.5) // seconds between two tellings that a port refused a liquid
 
 // One port of the oven: one liquid, how much, and how pure it is.
@@ -245,43 +244,16 @@ oven_capture :: proc(st: ^Stream, o: ^Oven, events: ^[MAX_EVENTS]Oven_Event) -> 
 // same rule as a tap: upright, with room, within half a metre sideways, and not too
 // far over or under the tip, and there is product in the tank.
 oven_spout_under :: proc(o: ^Oven, props: ^Props) -> bool {
-	if props.held == -1 || ml_of(&o.tank) <= 0 || !o.standing {
-		return false
-	}
-	pr := props.items[props.held]
-	if pr.tilt > 0.2 || ml_of(&pr.mix) >= capacity_ml(pr.kind) - 0.5 {
-		return false
-	}
-	n := lab.mixer_spout_at(o.at)
-	dx, dz := pr.pos.x - n.x, pr.pos.z - n.z
-	if dx * dx + dz * dz > TAP_ASSIST * TAP_ASSIST {
-		return false
-	}
-	gap := n.y - (pr.pos.y + kind_dims(pr.kind).height)
-	return gap >= NOZZLE_NEAR && gap <= NOZZLE_FAR
+	return spout_under(&o.tank, o.standing, lab.mixer_spout_at(o.at), props)
 }
 
 // A vessel standing on the drip tray under the spout, or -1: not held, upright, with
 // room in it, and its middle on the tray. It is filled without being held.
 oven_rest_under :: proc(o: ^Oven, props: ^Props) -> int {
-	if ml_of(&o.tank) <= 0 || !o.standing {
-		return -1
-	}
-	n := lab.mixer_spout_at(o.at)
-	for i in 0 ..< props.count {
-		pr := props.items[i]
-		if i == props.held || pr.tilt > 0.2 || ml_of(&pr.mix) >= capacity_ml(pr.kind) - 0.5 {
-			continue
-		}
-		dx, dz := pr.pos.x - n.x, pr.pos.z - n.z
-		if dx * dx + dz * dz <= lab.MIXER_TRAY_RADIUS * lab.MIXER_TRAY_RADIUS && pr.pos.y <= lab.STATION_RESTING {
-			return i
-		}
-	}
-	return -1
+	return spout_rest(&o.tank, o.standing, lab.mixer_spout_at(o.at), lab.MIXER_TRAY_RADIUS, props)
 }
 
-// Where a stream is aimed at the vessel standing on the tray: just over its rim.
+// Where a stream is aimed at the vessel standing on a tray: just over its rim.
 oven_rest_mouth :: proc(props: ^Props, i: int) -> Vec3 {
 	pr := props.items[i]
 	return {pr.pos.x, pr.pos.y + kind_dims(pr.kind).height + 0.03, pr.pos.z}
@@ -291,33 +263,5 @@ oven_rest_mouth :: proc(props: ^Props, i: int) -> Vec3 {
 // `mouth`. A faster spout lets out drops that carry more. The tank is emptied as the
 // liquid leaves, and the last of it goes as a smaller drop. False if the tank is empty.
 oven_flow :: proc(o: ^Oven, st: ^Stream, l: ^lab.Layout, dt: f32, mouth: Vec3, speed: f32) -> bool {
-	if ml_of(&o.tank) <= 0 {
-		return false
-	}
-	drop := DROP_ML * speed
-	o.flow_acc = min(o.flow_acc + OVEN_SPOUT_FLOW * speed * dt, 2 * drop)
-	nozzle := lab.mixer_spout_at(o.at)
-	stream_mouth(st, nozzle)
-	vel := arc_to(nozzle, mouth)
-	for n in 0 ..< 2 {
-		amount := min(drop, ml_of(&o.tank))
-		if amount <= 0 || o.flow_acc < amount - 1e-4 {
-			break
-		}
-		age := dt * 0.5 * f32(1 - n)
-		taken := chemistry.mix_draw(&o.tank, amount)
-		if taken.ml <= 0 {
-			break
-		}
-		if !stream_spawn_ml(st, l, nozzle + vel * age, vel, u16(taken.compound), taken.ml, taken.purity, o.tank.heat_c) {
-			chemistry.add_ingredient(&o.tank, taken.compound, taken.ml, taken.purity, taken.made)
-			break
-		}
-		o.flow_acc -= taken.ml
-	}
-	if ml_of(&o.tank) <= 0.01 {
-		o.tank = {}
-		o.flow_acc = 0
-	}
-	return true
+	return spout_flow(&o.tank, &o.flow_acc, st, l, dt, lab.mixer_spout_at(o.at), mouth, speed)
 }

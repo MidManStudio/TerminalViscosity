@@ -671,7 +671,7 @@ The tests of the bar check that a station that does not fit a counter is told so
 **What it does:** Tests that the soap is aimed at when the crosshair is on it within reach and not beside it, too far or looking away, that a vessel under the crosshair comes first, that it can be used only when aimed at with empty hands and not while washing, and that washing takes its time, ends once, and can be done again.
 
 ### `placed.odin`
-**What it does:** The stations that can be picked up and put down, in package `lab`: the hot plate, the ice bath, the scale, the incinerator, the fume hood, the balloon filler, the reaction oven, the sink, the paint station, and the two things that hang on a wall, the loadout rack and the first aid cabinet (`Station_Kind`). A `Placement` says what a station is, where its middle is and how many quarter turns it has been turned. A `Placed` holds up to sixteen (`MAX_PLACED`), the ones in use first and the rest zero, and `default_placed` has the eleven where they have always stood. `station_origin` says where each kind is made, and `station_point`, `station_to_start`, `station_dir_to_start` and `station_size` move and turn a point, bring a point or a direction of the lab back into the frame a station was made in, and swap the width and depth of a flat thing for a quarter turn. What depends on a station reads where it stands: `on_station` asks whether a point is on the plate of a kind of station anywhere, `station_has_plate` says whether a kind has a plate at all, `station_point` turns and moves a point given round the middle of a station to where it is in the lab, `placed_find` and `placed_count_of` find stations by kind, `world_plate` and `world_body` give the plate (what the middle of a vessel has to be inside to stand on it) and the body (what the station takes up, rim and display included), turned and moved, and `station_aim_box` is the box the crosshair is tested against. `can_place` says whether a station of a kind, turned so far, may stand at a point: wholly on one counter (`place_zones`: the north, south and west counters and the island, and not the counter of the bottle wall), clear of every fixture (`fixture_keepouts`) and clear of the other stations, with touching edges allowed. A rack or a cabinet is not put on a counter: `can_place` hands it to `wall_place_problem` in `wall_things.odin`, which asks for a wall. `fit_to_zone` takes the point where the crosshair meets the counter plane and gives the middle of the station: rounded to a 5 cm grid, and moved in just far enough that the whole station is on the counter that the point is on. `zone_at` says which counter a point is on, with a little to spare past its edge, so that a station that is too big for the counter under the crosshair can be told from no counter at all. `placed_serialize` and `placed_deserialize` write and read the `placedset` and `placed` lines of the stock file, in whole millimetres. A line that cannot be read is dropped, and one that cannot stand where it says, given those before it, is handed back so that it can be put in the bag. `add_placed` builds each station where it stands and turned, using the `Xform` of `layout.odin`, and the builders of the three stations are here, moved from `bench.odin`.
+**What it does:** The stations that can be picked up and put down, in package `lab`: the hot plate, the ice bath, the scale, the incinerator, the fume hood, the balloon filler, the reaction oven, the sink, the paint station, and the two things that hang on a wall, the loadout rack and the first aid cabinet (`Station_Kind`). A `Placement` says what a station is, where its middle is and how many quarter turns it has been turned. A `Placed` holds up to sixteen (`MAX_PLACED`), the ones in use first and the rest zero, and `default_placed` has the eleven that were first, and the water still. `station_origin` says where each kind is made, and `station_point`, `station_to_start`, `station_dir_to_start` and `station_size` move and turn a point, bring a point or a direction of the lab back into the frame a station was made in, and swap the width and depth of a flat thing for a quarter turn. What depends on a station reads where it stands: `on_station` asks whether a point is on the plate of a kind of station anywhere, `station_has_plate` says whether a kind has a plate at all, `station_point` turns and moves a point given round the middle of a station to where it is in the lab, `placed_find` and `placed_count_of` find stations by kind, `world_plate` and `world_body` give the plate (what the middle of a vessel has to be inside to stand on it) and the body (what the station takes up, rim and display included), turned and moved, and `station_aim_box` is the box the crosshair is tested against. `can_place` says whether a station of a kind, turned so far, may stand at a point: wholly on one counter (`place_zones`: the north, south and west counters and the island, and not the counter of the bottle wall), clear of every fixture (`fixture_keepouts`) and clear of the other stations, with touching edges allowed. A rack or a cabinet is not put on a counter: `can_place` hands it to `wall_place_problem` in `wall_things.odin`, which asks for a wall. `fit_to_zone` takes the point where the crosshair meets the counter plane and gives the middle of the station: rounded to a 5 cm grid, and moved in just far enough that the whole station is on the counter that the point is on. `zone_at` says which counter a point is on, with a little to spare past its edge, so that a station that is too big for the counter under the crosshair can be told from no counter at all. `placed_serialize` and `placed_deserialize` write and read the `placedset` and `placed` lines of the stock file, in whole millimetres. A line that cannot be read is dropped, and one that cannot stand where it says, given those before it, is handed back so that it can be put in the bag. `add_placed` builds each station where it stands and turned, using the `Xform` of `layout.odin`, and the builders of the three stations are here, moved from `bench.odin`.
 
 **Decisions:**
 - The counters, anywhere on them where there is room, in quarter turns. The owner said that stations go only on the counters and not anywhere, wherever there is space, with a check that shows red where a copy cannot be put down. He did not say whether "specified places" meant fixed spots or the counters. The counters with free positions on a grid is what was built, and he has not confirmed it.
@@ -1521,6 +1521,73 @@ A player who is knocked out is not drawn. Over the head of every other player wh
 
 A player who is knocked out is drawn for the seconds of their death, falling over or melting by how it happened, and not at all after, where they were not drawn at all.
 
+### `spout.odin`
+**What it does:** Filling a vessel from the tank of a station at its spout, in package `carry`. `spout_under` says whether the held vessel is in place under a spout, `spout_rest` finds a vessel standing on the tray under it, and `spout_flow` lets the liquid out as drops. The reaction oven and the water still both use these.
+
+**Decisions:**
+- The rules were taken out of `oven.odin` as they were, so that a second station with a spout behaves the same without a second copy.
+
+**Tests:** `oven_test.odin` for the oven, `still_test.odin` for the still.
+
+### `still.odin`
+**What it does:** The water still, in package `carry`. Water poured into the boiler, up to 1000 ml, is turned into distilled or ultra pure water by a run in two stages. In the first the heat is held in a band: `still_heat_step` moves a needle up while the heat is pressed and down while it is not, with a wandering on top, and 6 s in the band brings the water over. In the second `still_cut_step` lets the whole boiler come over in 12 s, and `still_switch` swings the receiver between the product and the waste. `still_vapor` is what the thermometer reads: rising at first, a steady 100.0 through the middle, rising again at the end. `still_purity` judges what was caught, and `still_finish` puts it in the receiver, which a vessel is filled from at the spout. `water_grade` names the band of a purity.
+
+**Decisions:**
+- The owner chose both stages for the mini-game, and distilled or ultra pure water by skill. Every number is a first guess.
+- Purity is 1, less the share of the catch that was not from the middle, less half of the share of the heating that was spent boiling over. It is never under 0.5, the foot of the distilled band, and never under what was poured in. Ultra pure starts at 0.95, so it asks for a catch that is nearly all from the middle: about a quarter of a second of lateness at each end.
+- Catching everything gives distilled water and the whole load. Catching only the middle gives ultra pure water and about half of it. That is the trade.
+- Where the middle starts and ends is different each run, so it is done by the thermometer and not by counting. It is picked from the number of the run, so a test can set it.
+- What is not caught goes to the waste and is lost. Stopping a run keeps what was caught, and what has not come over stays in the boiler.
+- A frame that straddles an end of the middle is split, so a slow frame is not judged wrongly.
+- The boiler takes water only. Anything else that falls into the funnel is turned away and lost.
+- A run cannot start while the receiver holds the last catch, or with less than 50 ml in the boiler.
+- A pour is offered only when the player stands within 0.95 m of the funnel, over the floor. The box that the liquid in the air is worked out in reaches a little over half a metre from the lip, and a drop cannot leave it. The test is on where the player stands and not on where the held vessel is, which moves as it tips.
+
+**Tests:** `still_test.odin`.
+
+### `still_test.odin`
+**What it does:** Tests of the needle and the time in the band, runs with a clean catch, a full catch, a quick hand and a slow one and no catch, boiling over, stopping half way, the thermometer, the boiler taking only water, drops into the funnel, the still picked up and its room in the lab, filling a vessel at the spout, and pours from a held vessel at several places, which must all arrive or not be offered.
+
+### `still_shape.odin`
+**What it does:** The shape of the water still, in package `lab`: where it starts, its funnel, spout, tray, the box the crosshair tests and the places of its gauges, and `add_still`, which builds it of a heater, a copper boiler with a funnel, a condenser in a glass jacket, a receiving flask, a waste bottle, and a pipe to a spout over a drip tray.
+
+**Decisions:**
+- It stands at the east end of the north counter. The places nearer the oven are used by tests that set stations down.
+- It can be picked up and set down as the other stations on the counters can, and carries what is in it.
+
+**Tests:** `still_test.odin` and `placed_test.odin`.
+
+### `test_balloons.odin`
+**What it does:** Balloons for the cheat panel, in package `arena`, one for each thing a mixture can do when it lands: a water, acid and fire splash, a blast and a toxic blast, a toxic, fire and confusing gas, and smoke. `test_balloon` makes one, and `fill_with_test_balloon` fills the basket with it, as what a reload gives back.
+
+**Decisions:**
+- Each is a real mixture read by `burst_of` and `throw_harm_of`, so it does what that mixture does and nothing is made up for the cheat.
+- The kinds of burst that no mixture reaches are left out, since they have nothing of their own to show.
+
+**Tests:** `test_balloons_test.odin`.
+
+### `test_balloons_test.odin`
+**What it does:** Each test balloon bursts as its name says, and filling the basket with one gives three that a reload gives back.
+
+### `still_ui.odin`
+**What it does:** The screen of the water still, with one big button that is held to heat and tapped to switch the receiver, and in the lab the gauges of the boiler and the receiver, the glow of the heater, and the line under the crosshair.
+
+**Decisions:**
+- The screen has a close button like the other screens. Closing stops the run.
+- The thermometer shows one decimal, so that a steady 100.0 can be told from 99.9 and 100.1.
+
+**Tests:** the self test checks that the buttons fit on several screen shapes.
+
+### `cheat_ui.odin`
+**What it does:** The cheat button and the panel of buttons that it opens, used by the lab and the arena.
+
+**Decisions:**
+- The owner asked for a cheat manager for testing, and to try every balloon effect. A build with `-define:TV_CHEATS=false` has no button. It is on by default, so the builds from the workflow have it.
+- The button is in the second row beside the scene switch, clear of the hint line along the top.
+- In the lab: add or take $100, heal in full, and put 500 ml of sink water in the still. In the arena: the test balloons, bots that stand still, and balloons that are not used up.
+
+**Tests:** the self test checks that the buttons fit on several screen shapes.
+
 ## CI and Workflows
 
 - `.github/workflows/ci.yml` job `odin` downloads a pinned Odin release, runs `odin check`, the soft-body, balloon, lab, carry, and effects tests, validates all the shader files, builds and runs `--selftest`, and renders headless screenshots of the lab resting and held by its tip, which are kept as an artifact.
@@ -1716,10 +1783,12 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - Stations are items now, and `move_to` is new. Tested together with the rest.
 - Two kinds of item, `Rack` and `Cabinet`, are new, with the tags of a station.
 - `to_fields` and `from_source` were added, and the check of a stack and the emptying of a container are shared with the text (`restore_stack`, `empty_for_restore`). Four conditions of the reader, that the number of containers and of stacks was there and was not below zero, were taken out, because a missing number reads as zero and a loop over zero or less does nothing, as deliberate changes showed.
+- `Item_Kind` has the water still, 13, and it can be carried as a station.
 
 ### `inventory_test.odin`
 - None recorded yet for the stations.
 - Tests were added for the stock as fields. Deliberate changes showed that the edges of a stack, a stack with no slot, a container that is not there, a container of full size, and the change of the version of a container that is read were not tried, and each is now.
+- The last item kind is now the water still.
 
 ### `dragdrop.odin`
 - New, and tested with the deliberate changes of `inventory.odin`.
@@ -1735,11 +1804,13 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - Picking up stations into the bag, which the bench delivery did, is replaced: a station that is picked up is carried as a copy, and goes into the bag only by cancelling when its old place is not free.
 - The bar is new in `Stock`. Its container requires the tag `Benchable`, which stations and dispensers both have, and it is saved with the bag and the wall.
 - The rack and the cabinet are items, and `station_item`, `item_station` and `station_name` have them. A file from before that has neither is given them back at their starting places by `stock_restock`, which the headless run with such a file checked.
+- The water still has its item and its name.
 
 ### `stock_test.odin`
 - The first drafts of the aim tests looked at the stations from 30 cm over the counter, which is above the box of the hot plate, and found nothing. The view is at 4 cm.
 - The tests of the bench were replaced by the tests of the stations. Two of the new ones were weak the first time: a vessel at floor level inside a plate, and two stations in one line of sight, were not tried until a deliberate change got past the tests.
 - The restock tests counted nine stations: they expect 8 brought back when only the plates stand, 11 when none does, and 10 standing when one is in the bag or the bar.
+- Counts changed for the water still.
 
 ### `blueprint.odin`
 - New, and not seen on a phone. Tested with 59 deliberate changes to it and to what reads the stations (the pick up, the bag, the turns, the vessel check, each problem, the aim and its limits, place and cancel, the kind each reader looks for, the heat, the plate height, the scale and what a drop sees), one at a time, in a copy of the tree. 51 were caught at once. Six were not and showed weak tests: a crosshair at exactly the height of the counters, a counter further than the limit that the plane is looked for, a direction that is not a unit length, a copy that has a kind and a good flag and is not carried (the first version of that test stood on a place that was taken, so it passed for the wrong reason, which the second run showed), a vessel at floor level in a plate, and two stations in one line of sight (the first test had them in opposite directions and could not tell which was nearer). Each now has a test and is caught. One more did not compile and was written again.
@@ -1755,6 +1826,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `blueprint_test.odin`
 - The first run found a test helper with the name of one in `carry_test.odin`, which was renamed, and a loop whose limit was worked out from a count that the loop changes, so it stopped short. The limit is worked out first.
 - Two tests counted nine stations and one expected `Blocked_By_Fixture` at the rack's hooks, and expect eleven and `Blocked_By_Station`. The tests of the wall things are in `hang_test.odin`.
+- Counts changed for the water still.
 
 ### `stock_ui.odin`
 - New, and not seen on a phone or a screen. The layout and the drags are checked by `selftest_stock` (every slot and the close button on the screen, inside the panel, at least 44 pixels across and not on one another, on six screen shapes; picking up, carrying, dropping, not swapping, cancelling, locked containers and the taps following the wall). How it looks and how a drag feels under a thumb are for the owner to judge. A drag is one finger and the screen has no scrolling. Eight deliberate changes to it were each built and run through the self-test, in a copy of the tree, and all eight were caught: a drag starting on an empty slot, dropping without letting go, every slot taking everything, the target container misread, columns overlapping, the bag out of reach of the pointer, tiles too big, and a locked container that could be dragged from.
@@ -1763,6 +1835,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 - The wall grid and the dragging between the bag and the wall are gone, as the owner asked ("there is no need for the arranger"). The screen is the bag and the bar, with a larger bag grid in the middle. `selftest_stock` was rewritten for it: the checks that moved dispensers to and from the wall became checks of dispensers dragged within the bag, taken by the bar and carried by a tap, and one check says that the wall is left as it was with its taps. How it looks has not been seen on a phone.
 - The rack and the cabinet have a name and a color on the screen.
+- The water still has a color and a name in the bag.
 
 ### `blueprint_view.odin`
 - New, and not seen on a phone. A headless run under a virtual display, with a copy of the room that scripted the buttons, carried a station and compared the picture with a run that did not (counting the pixels that changed and which way their colors went, without looking at the pictures): while the copy could be put down the colors shifted toward blue-green, and where it could not (aimed at the sink, with a bath that is wider than the counter) toward red. How it looks on the screen of the A13, how thick the edges are at a distance, and what it costs a frame are not known.
@@ -1773,6 +1846,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `hotbar_ui.odin`
 - New. Run headless under a virtual display, with a copy of the room that fed the real touch code scripted fingers, the bar did what it should: a finger that landed on a slot, left it and lifted over a counter put the station down there and the file had it at its place; a finger that lifted without leaving the slot carried the station on the crosshair, and a press on a free slot after that put it in that slot; a finger that came back over the bar before lifting, or lifted where the station cannot stand, put it back in its slot. How it feels under a thumb on the A13 has not been seen.
 - The first draft of the layout put the bar left of the panel of the bag screen on a square screen, which the selftest caught, and the left edge became `hotbar_left`. A small screen, 640 by 360, was tried as a seventh shape and failed for the buttons that were already there, so the slot size is checked on its own at that height.
+- The slots of the bar moved up one button number, for the cheat button.
 
 ### `stock_file.odin`
 - New. The file has not been written or read on a phone.
@@ -1807,18 +1881,22 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - Deliberate changes to the sink and the paint station: 44, all caught in the end. Two got through at first for that reason, and two did not compile, because they left a variable unused, and were rewritten as changes of the turn and of the position alone. The drawing of the tablet and of the balloon at the paint station is in the main package and was compiled and run headless, and not seen on a phone.
 - The loadout rack and the first aid cabinet are stations now. `fixture_keepouts` has the vial racks only, `overhead_keepouts` the shelves only, `MAX_PLACED` is sixteen and `default_placed` has eleven. `can_place` hands a wall thing to `wall_place_problem`, and what a station may not be put under or on is read from the rack and the cabinet where they hang. Ten tests of the lab counted nine stations, 114 boxes or expected `Blocked_By_Fixture` for them, and were changed to count eleven, 136 and expect `Blocked_By_Station`. The test of lines that cannot be read used kind 10 as a kind that does not exist, which is the rack now, and uses 99.
 - `placed_to_fields`, `placed_from_source` and `restore_placement` were added, and the text reader uses the last.
+- The water still is a station, `Still`, added last among the kinds so that save files keep their meaning. A lab saved before it gets it at its place, or in the bag if that is taken.
+- `default_placed` has twelve, with the still before the two wall things.
 
 ### `placed_test.odin`
 - The test of every box of the fixtures against the keep-outs is the one that would find a fixture that was moved or forgotten. It found none in the lab as it stands.
 - The box count of the lab with the starting stations is 14 more than without them: the hot plate 2, the bath 8 and the scale 4. The bare spots of the old bench are not built any more, three boxes fewer.
 - Ten tests changed with the rack and the cabinet becoming stations (see `placed.odin`): the starting stations, the fixtures, the text of the file, the lines that are set aside, the box counts and the stations under the cabinet. The fixtures test no longer lists the rack, and the tests of the rack and the cabinet are in `wall_things_test.odin`.
 - Tests were added for the stations as fields, and a deliberate change showed that a quarter turn of -1 and the bound of the stations set aside were not tried, and they are now.
+- Counts changed for the water still: twelve stations and 153 boxes.
 
 ### `wall_things.odin`
 - Written in the wall delivery, from the owner's choice of the north, the south and the bottle wall.
 - New, and not seen on a phone. Tested with 106 deliberate changes to it and to the lines of `placed.odin`, `apparatus.odin`, `blueprint.odin`, `gear.odin`, `loadout.odin` and `stock.odin` that carry the wall things, one at a time, in a copy of the tree: 102 were caught in the end and 4 were not, and cannot be. The first is the quarter sum with a plus for a minus, which is the same turn because the facing of a kind is 0 or 2. The second is the test of which wall is nearer in `wall_aimed`, because no line meets two strips. The last two are the sign of the slack on each edge of a mount's column (`PLACE_EPS`), a float edge that no test stands on.
 - The first run left more alive. The edges of the shelves' floor had no test of their own and have one at each end now. The aim box that a pick up uses (`station_aim_box`) was not compared with the one that the crosshair uses. The test of the cabinet over a vessel put the vessel where the cabinet's 17 cm footprint is not, so it could not fail, and it stands against the wall now. The cabinet's aim and the hooks were each tested so that a stale answer passed, for a cabinet that is carried and a rack that is carried, and each has a test that fails now. A condition about stations in `can_place` and one in the wall check were redundant and were taken out: a station on a counter has its lowest part at 0, so its top is always above it. Four changes did not compile, because they left a name unused, and were rewritten so that the name stays used.
 - The drawing of the carried copy, the hooks and their lights, the rotate button and the check of the selftest are in the main package and were compiled and run headless, and not tested one at a time. None of it has been seen on a phone, and the cost of rebuilding the lab mesh when a rack or a cabinet is picked up or put down has not been measured on the A13.
+- The water still is named among the stations that do not hang on a wall.
 
 ### `wall_things_test.odin`
 - Written with `wall_things.odin`.
@@ -1840,6 +1918,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `hang_test.odin`
 - Written with the carrying of the rack and the cabinet in `blueprint.odin`.
 - The first run failed because the helper that picks a station up returned a copy of the carried station from before the pick up had filled it in. The helper sets it and then returns now. The test of the cabinet over a vessel first put the vessel outside the cabinet's footprint, which could not fail (see `wall_things.odin`).
+- Counts changed for the water still.
 
 ### `jet.odin`
 - New, and not seen on a phone or a screen. How the stream looks, its width, its shading and the highlight along it, is for the owner to judge. A throwaway build that made a scripted jet in front of the player drew it without a crash at 1600 by 720 and changed thousands of pixels against a control, which shows only that something was drawn.
@@ -1903,6 +1982,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The hook line has the state and kind, in a buffer of 120 bytes, which holds the longest compound name with them.
 - `draw_health` takes the poison, and `poison_wash` is new. A headless run of the lab with a poison put on the player counted 318 pixels of the colour of the word poisoned against none before, and the edge of the screen went from 153, 164, 179 to 141, 169, 166. Both went back after the cabinet. Not seen on a phone.
 - `draw_money`, `draw_hud_line`, `broker_label` and `draw_board_readout` are new. They were drawn in the headless run and counted by colour, and not seen on a phone.
+- A vessel with water in it now says how pure the water is, as a band and a percentage.
 
 ### `lab_mesh.odin`
 - None recorded yet.
@@ -1938,12 +2018,16 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The lab door shows moving leaves and the walk through. Not seen on a phone.
 - A reaction poisons through `room_react`. A headless run put a spatter of 10 damage and a poison of 0.5 on the player: health went to 90, then to 88.08 after 1.9 s, which is the rate of 1 a second for half a poison, and the cabinet put it back to 100 with no poison. The toast of the cabinet and the way through a door were compiled and not run.
 - The bill and the carried vessel went through the headless run described under `money_file.odin`. The toast of the bill was read from the scene, and the vessel came back into the hands as the last of 48. The way through a door with a vessel that is being poured from was not tried.
+- The water still is in the lab: pouring in, the distil button, its screen, which pauses the lab, and filling at its spout.
+- The lab has a cheat button and its panel.
+- Known and not fixed: a pour into the reaction oven or the balloon fill unit from a step back is offered and does not arrive, for the reason given in `still.odin`.
 
 ### `scene.odin`
 - The scenes have four more, the table has them, and the game has the arrival, the fade and the memory of the lab. Checked with 10 deliberate changes to the fade and the arrival and the mapping of places to scenes, by building the client with its selftest each time: all were caught. The loading of each scene's own procedures is not covered by the selftest, which cannot call them: that the shop's scene loads the shop is only checked by the headless run.
 - The fade was a quarter of a second each way and linear.
 - `Lab_Memory` keeps the rest of the cabinet, see `gear.odin`. The text said that the fade of a door is a quarter of a second, which `doors-1` made 0.4 s, and it was corrected.
 - `Game` has the money, the carried vessel and the notice. Compiled, and used by the headless run.
+- What the lab keeps while the player is out of it includes the water still.
 
 ### `scene_place.odin`
 - New, and not seen on a phone. Run headless with a copy of the client that walked itself from door to door (the copy was thrown away and is not in the delivery): it went from the lab into the hallway, the hallway into the shop, back into the hallway and into the lab, and the places printed where the player came out of each door, which was the first door of the hallway at the west end facing east, 1.3 m in front of the shop's door facing north, and at the shop's door on the hallway's north wall facing south. The screen was black as each place loaded. The look of the hallway and the rooms, the door panels sliding, the glowing line down the floor and the signs, the black of the fade, and what any of it costs on the A13 have not been seen.
@@ -2000,6 +2084,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `selftest_moves` is new: 13 lines, which with the 179 before make 192. The state hash changed with the jetpack and dash, to 0x593c7037ba8e3229, because the fuel, the wait for the dash and the upward speed are in it.
 - `selftest_door_fade` is new: 3 lines, which with the 192 before make 195. Two older lines of the door test, that the screen is black in a quarter of a second and back in another quarter, now say 0.4: 24 to 25 frames to black and no more than 50 in all.
 - `selftest_deaths` is new: 7 lines, which with the 195 before make 202. The state hash changed again, to 0x4ed983e0a421dfa9, because the way a player was knocked out and the clouds of gas are in it.
+- The layout checks count the cheat button, and check the buttons of the still and of the cheat panel.
 
 ### `softbody_bench.odin`
 - None recorded yet.
@@ -2063,6 +2148,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet. The run time, the sizes of the ports and the tank, and the order in which the ports are mixed are first guesses to tune by playing. A liquid in a port cannot be taken out except by a run.
 
 - The tests of a moved oven had the same flaw as those of the filler, a stream whose box was fixed by the first drop, and were rewritten the same way.
+- The rules of filling a vessel at the spout moved to `spout.odin`, so that the water still shares them. The oven does what it did.
 
 ### `oven_test.odin`
 - The oven tests use water and sulfuric acid in the right order and the wrong order, and a `port` helper to fill the ports with a purity.
@@ -2255,6 +2341,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The dash is kept until a tick sends it. A first version put the dash straight into the input that is sent every tick, which would send it again on every tick until the next frame cleared it, and a frame with no tick lost it. The selftest asks for a dash in a frame with no tick to check it.
 - A line that cleared the dash in the stored input was redundant, since the latched dash replaces it when the input is sent, and a deliberate-change check showed it. It was taken out. Ten changes of the host were all caught by the selftest.
 - The view of a player and the harm of a throw were made into procedures of their own. A first selftest line compared a place and a heading with exact numbers, which came out one unit in the last place off, and it allows for that now. The baseline of the selftest was found broken by that line before any change was tried, so the first ten deliberate changes were run again once it was mended, and all ten were caught.
+- `bots_still`, a cheat, keeps the bots from moving and throwing.
 
 ### `arena_view.odin`
 - A pixel check of the drawing of the arena counted the colours that differ between a run and a control. The balloon in the hand differed from nothing by about 13000 pixels, the balloon in flight by about 4800 when near and a hundred when across the sand, and nothing differed before the balloon was thrown. With a saturated drawing on slot 0, the purple pixels were 7700 on the balloon in the hand and a further 2300 on the one in flight, and none without the drawing.
@@ -2291,6 +2378,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The throw is bent by the assist, and the ring is drawn from the camera's own directions, which include the shake of a blast, and not from the look.
 - The cloud's reach and time come from the world. It had been 1.2 m wide for 4 s whatever the burst, and the 4 s was only agreed by the same number in two places. A death is drawn from the player's own place and heading when they were knocked out, not from where they are after, which is the same.
 - An empty basket asked for a press to reload. It now reloads by itself, and the toast and the hint line say so.
+- The arena has a cheat button and its panel: test balloons, bots that stand still, and balloons that are not used up. The match waits while it is open.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.
@@ -2402,3 +2490,27 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 ### `mix_label.odin`
 - New, with no test, as above.
 
+### `spout.odin`
+- None recorded yet.
+
+### `still.odin`
+- The pour was first offered by how near the held vessel was, which moved as it tipped and took the offer back in the middle of a pour. It goes by where the player stands.
+- None of it has been seen on a phone. The band, the times and the reach are guesses to tune.
+
+### `still_test.odin`
+- None recorded yet.
+
+### `still_shape.odin`
+- None recorded yet.
+
+### `still_ui.odin`
+- None recorded yet.
+
+### `cheat_ui.odin`
+- None recorded yet.
+
+### `test_balloons.odin`
+- None recorded yet.
+
+### `test_balloons_test.odin`
+- None recorded yet.

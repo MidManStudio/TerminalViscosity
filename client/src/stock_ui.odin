@@ -191,6 +191,8 @@ station_look :: proc(item: inventory.Item) -> (color: [4]u8, name: cstring) {
 		return {96, 120, 156, 255}, "loadout rack"
 	case .Cabinet:
 		return {236, 238, 240, 255}, "first aid cabinet"
+	case .Still:
+		return {184, 115, 51, 255}, "water still"
 	}
 	return {70, 74, 80, 255}, ""
 }

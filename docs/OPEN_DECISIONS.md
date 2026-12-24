@@ -12,6 +12,16 @@
 
 ## Open
 
+### The water still (see `still.odin` in `client/docs/client.md`)
+
+- **Decided by the owner.** Two stages, holding the heat and then switching flasks, and distilled or ultra pure water by skill.
+- **First guesses.** 1000 ml boiler, at least 50 ml for a run. The band is 0.55 to 0.75 of the gauge and is held for 6 s. The run comes over in 12 s. The middle starts between 0.18 and 0.30 of the run and ends between 0.70 and 0.82. What is missed is lost down the waste. Water only.
+- **Open.** Whether it should distil other liquids, and whether a run should cost anything.
+
+### The cheat panel
+
+- **On by default** in every build, until the owner wants a release without it (`-define:TV_CHEATS=false`).
+
 ### Chemistry integration
 
 - The compound pages are turned into constant tables by `scripts/gen_chem.py` and read by the `chemistry` package, and the lab does not use them yet. The game does not read the pages while it runs, because the client's DixScript binding cannot follow imports or read decimals. Whoever changes a page runs the script again, and CI checks that they did. Whether the owner can run it from a phone is not known.

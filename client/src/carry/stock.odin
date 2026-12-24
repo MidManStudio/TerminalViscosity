@@ -96,6 +96,8 @@ station_item :: proc(kind: lab.Station_Kind) -> inventory.Item {
 		return {.Rack, 0}
 	case .Cabinet:
 		return {.Cabinet, 0}
+	case .Still:
+		return {.Still, 0}
 	case .None:
 	}
 	return {}
@@ -125,6 +127,8 @@ item_station :: proc(item: inventory.Item) -> lab.Station_Kind {
 		return .Rack
 	case .Cabinet:
 		return .Cabinet
+	case .Still:
+		return .Still
 	}
 	return .None
 }
@@ -154,6 +158,8 @@ station_name :: proc(kind: lab.Station_Kind) -> string {
 		return "loadout rack"
 	case .Cabinet:
 		return "first aid cabinet"
+	case .Still:
+		return "water still"
 	case .None:
 	}
 	return ""

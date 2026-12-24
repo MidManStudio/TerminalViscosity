@@ -84,7 +84,7 @@ the_rack_is_picked_up_and_put_on_the_north_wall_turned_by_the_wall :: proc(t: ^t
 	wall := starting_wall()
 	bp, ok := pick_up_kind(props, .Rack)
 	testing.expect(t, ok, "picked up")
-	testing.expect_value(t, props.placed.count, 10)
+	testing.expect_value(t, props.placed.count, 11)
 	testing.expect_value(t, bp.origin, Blueprint_Origin.Placed)
 	testing.expect_value(t, bp.kind, lab.Station_Kind.Rack)
 	// From 1.5 m from the north wall, at x 7: nothing stands there.
@@ -100,7 +100,7 @@ the_rack_is_picked_up_and_put_on_the_north_wall_turned_by_the_wall :: proc(t: ^t
 	testing.expect_value(t, bp.quarter, u8(2))
 	testing.expect(t, blueprint_place(&bp, props, &wall), "put on the wall")
 	testing.expect(t, !bp.active, "no longer carried")
-	testing.expect_value(t, props.placed.count, 11)
+	testing.expect_value(t, props.placed.count, 12)
 	rack, found := lab.placed_find(&props.placed, .Rack)
 	testing.expect(t, found && near(rack.x, 7.0) && near(rack.z, -7.9) && rack.quarter == 2, "it hangs on the north wall")
 }

@@ -13,7 +13,8 @@ import rl "vendor:raylib"
 // is dragged out of a slot and the copy of it follows the finger, and is put down where the finger lets go if it can stand
 // there. Each slot is a button of the controls, so a finger that lands on one does not walk or look.
 
-HOTBAR_FIRST_BUTTON :: 10 // the number of the button of the first slot among the buttons of the room
+CHEAT_BUTTON :: 10 // the number of the cheat button among the buttons of the room
+HOTBAR_FIRST_BUTTON :: 11 // the number of the button of the first slot among the buttons of the room
 HOTBAR_GAP_OF_SLOT :: f32(0.12) // the space between slots, as a share of a slot
 
 // The finger that is on a slot of the bar, if one is: which slot, whether it has left the box of the slot yet, which is

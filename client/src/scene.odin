@@ -98,6 +98,7 @@ Lab_Memory :: struct {
 	props:     carry.Props,
 	filler:    carry.Filler,
 	oven:      carry.Oven,
+	still:     carry.Still,
 	health:    carry.Health,
 	first_aid: carry.First_Aid,
 }

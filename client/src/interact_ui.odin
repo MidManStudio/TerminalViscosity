@@ -141,6 +141,16 @@ contents_text :: proc(buf: ^[96]u8, pr: ^carry.Prop) -> cstring {
 			put(buf[:], &n, ", ")
 			put(buf[:], &n, word)
 		}
+		for i in 0 ..< pr.mix.count {
+			if pr.mix.items[i].compound == .Water {
+				put(buf[:], &n, ", water ")
+				put(buf[:], &n, carry.water_grade(pr.mix.items[i].purity))
+				put(buf[:], &n, " ")
+				put(buf[:], &n, strconv.write_int(digits[:], i64(pr.mix.items[i].purity * 100), 10))
+				put(buf[:], &n, "%")
+				break
+			}
+		}
 	}
 	buf[n] = 0
 	return cstring(raw_data(buf[:]))

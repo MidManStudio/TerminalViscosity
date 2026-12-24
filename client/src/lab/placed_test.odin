@@ -29,7 +29,7 @@ placed_lab_without_stations :: proc() -> ^Layout {
 @(test)
 the_stations_start_where_they_have_always_stood :: proc(t: ^testing.T) {
 	p := default_placed()
-	testing.expect_value(t, p.count, 11)
+	testing.expect_value(t, p.count, 12)
 	testing.expect_value(t, p.items[0].kind, Station_Kind.Hot_Plate)
 	testing.expect_value(t, p.items[1].kind, Station_Kind.Ice_Bath)
 	testing.expect_value(t, p.items[2].kind, Station_Kind.Scale)
@@ -39,12 +39,13 @@ the_stations_start_where_they_have_always_stood :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.items[6], Placement{.Oven, 3.0, -7.63, 0})
 	testing.expect_value(t, p.items[7], Placement{.Sink, -11.63, -4.2, 0})
 	testing.expect_value(t, p.items[8], Placement{.Paint, -11.63, 2.0, 0})
-	testing.expect_value(t, p.items[9], Placement{.Rack, 8.8, 7.9, 0})
-	testing.expect_value(t, p.items[10], Placement{.Cabinet, -8.2, -7.93, 0})
+	testing.expect_value(t, p.items[9], Placement{.Still, 10.8, -7.63, 0})
+	testing.expect_value(t, p.items[10], Placement{.Rack, 8.8, 7.9, 0})
+	testing.expect_value(t, p.items[11], Placement{.Cabinet, -8.2, -7.93, 0})
 	testing.expect(t, placed_rect_close(world_plate(p.items[0]), HOT_PLATE), "the hot plate is where HOT_PLATE is")
 	testing.expect(t, placed_rect_close(world_plate(p.items[1]), ICE_BATH), "the ice bath is where ICE_BATH is")
 	testing.expect(t, placed_rect_close(world_plate(p.items[2]), SCALE_PLATE), "the scale plate is where SCALE_PLATE is")
-	for i in 11 ..< MAX_PLACED {
+	for i in 12 ..< MAX_PLACED {
 		testing.expect_value(t, p.items[i], Placement{})
 	}
 }
@@ -352,7 +353,7 @@ the_stations_are_written_and_read_back_as_they_were :: proc(t: ^testing.T) {
 	d := default_placed()
 	text := placed_serialize(&d)
 	defer delete(text)
-	testing.expect_value(t, text, "placedset 11\nplaced 1 -3500 -7630 0\nplaced 2 -2400 -7630 0\nplaced 3 0 -7625 0\nplaced 4 10500 7630 0\nplaced 5 -6000 -7630 0\nplaced 6 6000 7630 0\nplaced 7 3000 -7630 0\nplaced 8 -11630 -4200 0\nplaced 9 -11630 2000 0\nplaced 10 8800 7900 0\nplaced 11 -8200 -7930 0\n")
+	testing.expect_value(t, text, "placedset 12\nplaced 1 -3500 -7630 0\nplaced 2 -2400 -7630 0\nplaced 3 0 -7625 0\nplaced 4 10500 7630 0\nplaced 5 -6000 -7630 0\nplaced 6 6000 7630 0\nplaced 7 3000 -7630 0\nplaced 8 -11630 -4200 0\nplaced 9 -11630 2000 0\nplaced 12 10800 -7630 0\nplaced 10 8800 7900 0\nplaced 11 -8200 -7930 0\n")
 	back, found, _, rejected := placed_deserialize(text)
 	testing.expect(t, found, "there was a placedset line")
 	testing.expect_value(t, rejected, 0)
@@ -433,7 +434,7 @@ each_station_is_built_where_it_stands_and_turned_as_it_is_turned :: proc(t: ^tes
 	l := new(Layout)
 	defer free(l)
 	add_placed(l, default_placed())
-	testing.expect_value(t, l.box_count, 136) // the plate 2, the bath 8, the scale 4, the incinerator 12, the hood 5, the filler and the oven 33, the sink and the paint station 50, the rack 16, the cabinet 6
+	testing.expect_value(t, l.box_count, 153) // the plate 2, the bath 8, the scale 4, the incinerator 12, the hood 5, the filler and the oven 33, the sink and the paint station 50, the rack 16, the cabinet 6, the still 17
 	testing.expect(t, !l.xform.on, "the transform is off again afterwards")
 	plate := l.boxes[0]
 	testing.expect(t, placed_close(plate.center.x, -3.5) && placed_close(plate.center.y, 1.12) && placed_close(plate.center.z, -7.63), "the hot plate is where it stood")
@@ -474,12 +475,12 @@ the_lab_has_room_for_as_many_stations_as_there_can_be :: proc(t: ^testing.T) {
 	add_placed(l, p)
 	testing.expect_value(t, l.box_count, before + 8 * MAX_PLACED)
 	testing.expect(t, l.box_count < MAX_BOXES, "none of them was dropped for want of room")
-	// The lab as `add_apparatus` makes it has the eleven stations that it starts with, 136 boxes of them.
+	// The lab as `add_apparatus` makes it has the twelve stations that it starts with, 153 boxes of them.
 	l2 := new(Layout)
 	defer free(l2)
 	build(l2)
 	add_apparatus(l2)
-	testing.expect_value(t, l2.box_count, before + 136)
+	testing.expect_value(t, l2.box_count, before + 153)
 }
 
 @(test)
@@ -774,7 +775,7 @@ the_stations_are_put_in_fields_and_read_back_as_they_were :: proc(t: ^testing.T)
 	placed_to_fields(&d, &f)
 	src := savedata.fields_source(&f)
 	count, _ := savedata.source_int(src, "placed_count")
-	testing.expect_value(t, count, 11)
+	testing.expect_value(t, count, 12)
 	kind, _ := savedata.source_int(src, "placed0_kind")
 	x, _ := savedata.source_int(src, "placed0_x")
 	z, _ := savedata.source_int(src, "placed0_z")
