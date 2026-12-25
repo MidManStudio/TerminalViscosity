@@ -6,6 +6,7 @@
 package carry
 
 import "../chemistry"
+import "../economy"
 import "../lab"
 import "core:testing"
 
@@ -471,33 +472,36 @@ the_scale_and_the_cabinet_are_aimed_at_within_reach_unless_a_vessel_is_nearer ::
 
 @(test)
 the_cabinet_puts_health_back_at_once_and_then_has_to_rest :: proc(t: ^testing.T) {
+	purse := economy.Economy {
+		medikits = 9,
+	}
 	h: Health
 	health_init(&h)
 	fa: First_Aid
-	testing.expect(t, !first_aid_ready(&fa, &h), "nothing to heal at full health")
-	testing.expect(t, !first_aid_use(&fa, &h), "so using it does nothing")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "nothing to heal at full health")
+	testing.expect(t, !first_aid_use(&fa, &h, &purse), "so using it does nothing")
 	testing.expect_value(t, fa.cooldown, f32(0))
 	health_hurt(&h, 60)
-	testing.expect(t, first_aid_ready(&fa, &h), "ready when hurt")
-	testing.expect(t, first_aid_use(&fa, &h), "used")
+	testing.expect(t, first_aid_ready(&fa, &h, 1), "ready when hurt")
+	testing.expect(t, first_aid_use(&fa, &h, &purse), "used")
 	testing.expect_value(t, h.hp, HEALTH_MAX)
 	testing.expect_value(t, h.flash, f32(0))
 	testing.expect_value(t, fa.cooldown, f32(30))
 	// Hurt again straight away: it has to rest.
 	health_hurt(&h, 50)
-	testing.expect(t, !first_aid_ready(&fa, &h), "resting")
-	testing.expect(t, !first_aid_use(&fa, &h), "so nothing happens")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "resting")
+	testing.expect(t, !first_aid_use(&fa, &h, &purse), "so nothing happens")
 	testing.expect_value(t, h.hp, HEALTH_MAX - 50)
 	first_aid_update(&fa, 29)
-	testing.expect(t, !first_aid_ready(&fa, &h), "29 s is not enough")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "29 s is not enough")
 	first_aid_update(&fa, 2)
 	testing.expect_value(t, fa.cooldown, f32(0))
-	testing.expect(t, first_aid_ready(&fa, &h), "30 s is")
+	testing.expect(t, first_aid_ready(&fa, &h, 1), "30 s is")
 	// Barely hurt is not enough to need it.
 	h.hp = HEALTH_MAX - 0.4
-	testing.expect(t, !first_aid_ready(&fa, &h), "a scratch")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "a scratch")
 	h.hp = HEALTH_MAX - 0.6
-	testing.expect(t, first_aid_ready(&fa, &h), "a little more than a scratch")
+	testing.expect(t, first_aid_ready(&fa, &h, 1), "a little more than a scratch")
 }
 
 @(test)
@@ -510,51 +514,54 @@ the_grab_button_uses_the_cabinet_only_aimed_at_with_empty_hands_and_ready :: pro
 	fa := First_Aid {
 		aimed = true,
 	}
-	testing.expect(t, first_aid_use_ready(&fa, &props, &h), "ready")
+	testing.expect(t, first_aid_use_ready(&fa, &props, &h, 1), "ready")
 	props.held = 0
-	testing.expect(t, !first_aid_use_ready(&fa, &props, &h), "a vessel in the hands")
+	testing.expect(t, !first_aid_use_ready(&fa, &props, &h, 1), "a vessel in the hands")
 	props.held = -1
 	fa.aimed = false
-	testing.expect(t, !first_aid_use_ready(&fa, &props, &h), "not aimed at")
+	testing.expect(t, !first_aid_use_ready(&fa, &props, &h, 1), "not aimed at")
 	fa.aimed = true
 	fa.cooldown = 5
-	testing.expect(t, !first_aid_use_ready(&fa, &props, &h), "resting")
+	testing.expect(t, !first_aid_use_ready(&fa, &props, &h, 1), "resting")
 	fa.cooldown = 0
 	h.hp = HEALTH_MAX
-	testing.expect(t, !first_aid_use_ready(&fa, &props, &h), "not hurt")
+	testing.expect(t, !first_aid_use_ready(&fa, &props, &h, 1), "not hurt")
 }
 
 @(test)
 the_cabinet_takes_a_poison_out_even_at_full_health_and_a_poisoned_player_waits_for_it_like_any_other :: proc(t: ^testing.T) {
+	purse := economy.Economy {
+		medikits = 9,
+	}
 	h: Health
 	health_init(&h)
 	fa: First_Aid
 	health_poison(&h, 0.7)
-	testing.expect(t, first_aid_ready(&fa, &h), "poisoned at full health is enough to need it")
+	testing.expect(t, first_aid_ready(&fa, &h, 1), "poisoned at full health is enough to need it")
 	health_hurt(&h, 20)
-	testing.expect(t, first_aid_use(&fa, &h), "used")
+	testing.expect(t, first_aid_use(&fa, &h, &purse), "used")
 	testing.expect_value(t, h.poison, f32(0))
 	testing.expect_value(t, h.hp, HEALTH_MAX)
 	testing.expect_value(t, fa.cooldown, f32(30))
 	// Poisoned again straight away: it has to rest, and the poison stays in.
 	health_poison(&h, 0.5)
-	testing.expect(t, !first_aid_ready(&fa, &h), "resting")
-	testing.expect(t, !first_aid_use(&fa, &h), "so nothing happens")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "resting")
+	testing.expect(t, !first_aid_use(&fa, &h, &purse), "so nothing happens")
 	testing.expect(t, near(h.poison, 0.5), "and the poison is still in")
 	first_aid_update(&fa, 31)
-	testing.expect(t, first_aid_ready(&fa, &h), "ready again")
-	testing.expect(t, first_aid_use(&fa, &h), "used again at full health, for the poison")
+	testing.expect(t, first_aid_ready(&fa, &h, 1), "ready again")
+	testing.expect(t, first_aid_use(&fa, &h, &purse), "used again at full health, for the poison")
 	testing.expect_value(t, h.poison, f32(0))
 	testing.expect_value(t, fa.cooldown, f32(30)) // and it rests again
 	first_aid_update(&fa, 31)
-	testing.expect(t, !first_aid_ready(&fa, &h), "healthy and clean: nothing to heal")
+	testing.expect(t, !first_aid_ready(&fa, &h, 1), "healthy and clean: nothing to heal")
 
 	// The grab button is ready for a poisoned player at full health, aimed at with empty hands.
 	props: Props
 	props_init(&props)
 	fa.aimed = true
 	health_poison(&h, 0.2)
-	testing.expect(t, first_aid_use_ready(&fa, &props, &h), "ready for a poison alone")
+	testing.expect(t, first_aid_use_ready(&fa, &props, &h, 1), "ready for a poison alone")
 }
 
 // ---------------------------------------------------------------- weights and shelves
@@ -679,4 +686,18 @@ a_scale_that_is_turned_is_aimed_at_by_its_turned_box :: proc(t: ^testing.T) {
 	testing.expect(t, !scale_aim(&sc, props, view), "0.255 to the side is past the turned body")
 	props.placed.items[0].quarter = 0
 	testing.expect(t, scale_aim(&sc, props, view), "and on the body as it is made")
+}
+
+@(test)
+an_empty_cabinet_heals_nobody_until_it_has_a_medikit :: proc(t: ^testing.T) {
+	h: Health
+	health_init(&h)
+	health_hurt(&h, 50)
+	fa: First_Aid
+	purse: economy.Economy
+	testing.expect(t, !first_aid_ready(&fa, &h, purse.medikits) && !first_aid_use(&fa, &h, &purse))
+	testing.expect(t, h.hp < HEALTH_MAX && fa.cooldown == 0, "nothing happened")
+	purse.medikits = 1
+	testing.expect(t, first_aid_use(&fa, &h, &purse))
+	testing.expect(t, h.hp == HEALTH_MAX && purse.medikits == 0)
 }

@@ -129,16 +129,20 @@ still_draw :: proc(s: ^carry.Still) {
 	rlgl.EnableBackfaceCulling()
 }
 
+// The line under the others when a vessel is held at a funnel that it would not reach.
+draw_step_closer :: proc(w, h: f32, line: int) {
+	font := i32(max(f32(16), h * 0.032))
+	y := h * 0.5 + max(f32(30), h * 0.075) + 24 + f32(line) * f32(font + font / 3)
+	still_text(w, y, font, {255, 190, 120, 255}, "step closer to pour in")
+}
+
 // What the crosshair says about the still.
-// `step_closer` is that a vessel is held too far back for a pour to arrive.
-draw_still_readout :: proc(w, h: f32, s: ^carry.Still, line: int, step_closer: bool) {
+draw_still_readout :: proc(w, h: f32, s: ^carry.Still, line: int) {
 	font := i32(max(f32(16), h * 0.032))
 	y := h * 0.5 + max(f32(30), h * 0.075) + 24 + f32(line) * f32(font + font / 3)
 	color := rl.Color{60, 230, 215, 255}
 	boiler := int(s.boiler_ml + 0.5)
-	if step_closer {
-		still_text(w, y, font, color, "water still  boiler %d ml, step closer to pour in", boiler)
-	} else if carry.ml_of(&s.tank) > 0 {
+	if carry.ml_of(&s.tank) > 0 {
 		still_text(w, y, font, color, "water still  boiler %d ml  receiver %d ml %s, spout on the right", boiler, int(carry.ml_of(&s.tank) + 0.5), carry.water_grade(s.tank.items[0].purity))
 	} else {
 		still_text(w, y, font, color, "water still  boiler %d of %d ml", boiler, int(carry.BOILER_CAPACITY))

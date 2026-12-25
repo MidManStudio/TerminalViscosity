@@ -16,7 +16,6 @@ import "core:math"
 BOILER_CAPACITY :: f32(1000) // ml
 BOILER_MIN :: f32(50) // less than this is not worth a run
 STILL_CAPTURE_PAD :: f32(0.02) // how far outside the funnel a falling drop still goes in
-STILL_POUR_NEAR :: f32(0.95) // the player must stand this close to the funnel, over the floor, for a pour to get there
 
 HEAT_START :: f32(0.1) // where the needle of the heat starts, of 0 to 1
 HEAT_RISE :: f32(0.45) // how fast it climbs a second while the heat is pressed
@@ -285,16 +284,11 @@ still_aim :: proc(s: ^Still, props: ^Props, v: View) -> bool {
 	t, hit := ray_box(eye, dir, lab.STILL_AIM_LOW, lab.STILL_AIM_HIGH)
 	s.aimed_t = t
 	s.aimed = hit && s.standing && t <= REACH && (props.aimed == -1 || t < props.aimed_t)
-	// Where the player stands, and not where the held vessel is, which moves as it tips and would take the offer back
-	// in the middle of a pour.
-	m := lab.still_mouth_at(s.at)
-	dx, dz := v.eye.x - m.x, v.eye.z - m.z
-	s.near = dx * dx + dz * dz <= STILL_POUR_NEAR * STILL_POUR_NEAR
+	s.near = stands_to_pour(v, lab.still_mouth_at(s.at))
 	return s.aimed
 }
 
-// A pour is offered only from close by: the box that the liquid in the air is worked out in reaches a little over half
-// a metre from the lip, and a drop cannot leave it, so from a step back it would all fall short.
+// A pour is offered only from close enough that it arrives.
 still_pour_ready :: proc(s: ^Still, props: ^Props) -> bool {
 	return props.held != -1 && s.aimed && s.near && s.stage == .Idle && pour_target(props) == -1
 }

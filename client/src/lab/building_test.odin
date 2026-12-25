@@ -341,7 +341,7 @@ every_place_but_the_labs_furniture_is_built_with_its_walls_and_doorways :: proc(
 		testing.expectf(t, l.box_count > 20 && l.box_count < MAX_BOXES / 2, "%v has %d boxes", p, l.box_count)
 		testing.expectf(t, l.walk == place_walk(s), "%v: the floor that can be walked on is its own", p)
 		if p != .Lab {
-			testing.expectf(t, l.collider_count == (p == .Broker ? 1 : 0), "%v has %d things to walk round", p, l.collider_count)
+			testing.expectf(t, l.collider_count == (p == .Broker || p == .Shop ? 1 : 0), "%v has %d things to walk round", p, l.collider_count)
 			x, z, yaw := door_arrival(p, 0)
 			testing.expectf(t, l.spawn.x == x && l.spawn.z == z && l.spawn_yaw == yaw, "%v: the player starts at door 0", p)
 		}
@@ -510,7 +510,7 @@ the_broker_room_has_a_counter_that_blocks_and_a_board_on_the_north_wall_and_the_
 	// The other rooms have none of it, and the broker's has six more boxes than a room of the same size: the counter's
 	// three, the plate on it, the board and the edge of the board.
 	other: Layout
-	build_place(&other, .Shop)
+	build_place(&other, .Range)
 	testing.expect_value(t, other.collider_count, 0)
 	testing.expect_value(t, l.box_count, other.box_count + 6)
 }

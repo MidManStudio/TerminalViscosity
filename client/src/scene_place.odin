@@ -31,6 +31,8 @@ Place_State :: struct {
 	carrying: bool, // whether a vessel is in the hands
 	spot:     carry.Broker_Spot, // in the broker's room, what the crosshair is on
 	plan:     carry.Broker_Plan, // and what the grab button would do there
+	at_counter: bool, // in the shop, the crosshair is on the counter
+	shop_open:  bool, // the screen of the shop is showing, and the player stands still
 	toast:    [64]u8,
 	toast_timer: f32,
 }
@@ -94,10 +96,14 @@ place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 	w, h := f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())
 	pointers: Pointers
 	platform_pointers(&pointers)
+	if ps.shop_open {
+		place_shop_panel(game, ps, &pointers, w, h)
+		return
+	}
 	buttons: [1][4]f32
 	button_count := 0
-	if ps.place == .Broker {
-		buttons[0], button_count = grab_button(w, h), 1 // the one button of the broker's room
+	if ps.place == .Broker || ps.place == .Shop {
+		buttons[0], button_count = grab_button(w, h), 1 // the one button of the room
 	}
 	controls_update(&ps.controls, &pointers, w, h, buttons[:button_count])
 	delta := ps.controls.look_delta
@@ -131,6 +137,16 @@ place_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 		}
 		if grab {
 			place_broker_done(game, ps, carry.broker_use(&game.econ, &ps.props, ps.spot))
+		}
+	}
+	if ps.place == .Shop {
+		ps.at_counter = carry.shop_aim(carry.view_of(&ps.player))
+		grab := button_pressed(&ps.controls, 0)
+		when ODIN_PLATFORM_SUBTARGET != .Android {
+			grab = grab || rl.IsKeyPressed(.E)
+		}
+		if grab && ps.at_counter {
+			ps.shop_open = true
 		}
 	}
 	shape := lab.place_shape(ps.place)
@@ -208,11 +224,13 @@ place_draw_ui :: proc(game: ^Game, state: rawptr) {
 	w, h := f32(game.screen_w), f32(game.screen_h)
 	size := max(i32(18), game.screen_h / 36)
 	text: cstring = ps.place == .Hallway ? "hallway" : "nothing here yet"
-	if ps.place != .Hallway && ps.place != .Broker {
+	if ps.place == .Broker {
+		text = "broker"
+	} else if ps.place == .Shop {
+		text = "shop"
+	} else if ps.place != .Hallway {
 		line: [64]u8
 		text = text_in(line[:], "%s: nothing here yet", lab.place_name(ps.place))
-	} else if ps.place == .Broker {
-		text = "broker"
 	}
 	rl.DrawText(text, 20, 20, size, {40, 52, 66, 255})
 	draw_money(game, 20 + size + 8, size)
@@ -232,8 +250,15 @@ place_draw_ui :: proc(game: ^Game, state: rawptr) {
 			draw_board_readout(w, h, &game.econ)
 		}
 	}
-	draw_toast(w, h, cstring(raw_data(ps.toast[:])), ps.toast_timer)
+	if ps.place == .Shop {
+		draw_crosshair(w, h, ps.at_counter ? .Reaching : (ps.carrying ? .Holding : .Idle))
+		draw_station_button(w, h, "shop", ps.at_counter)
+	}
 	controls_draw(&ps.controls, w, h)
+	if ps.shop_open {
+		draw_shop_panel(w, h, &game.econ)
+	}
+	draw_toast(w, h, cstring(raw_data(ps.toast[:])), ps.toast_timer) // over the shop's screen too
 }
 
 place_unload :: proc(game: ^Game, state: rawptr) {
@@ -245,4 +270,25 @@ place_unload :: proc(game: ^Game, state: rawptr) {
 	}
 	lab_mesh_unload(&ps.mesh)
 	free(ps)
+}
+
+// The screen of the shop: a tap on a thing buys it, and close goes back to the room.
+place_shop_panel :: proc(game: ^Game, ps: ^Place_State, pointers: ^Pointers, w, h: f32) {
+	picked, closed := panel_press(w, h, len(economy.Shop_Item))
+	if picked >= 0 {
+		item := economy.Shop_Item(picked)
+		switch economy.shop_buy(&game.econ, item) {
+		case .None:
+			money_save(game)
+			place_toast(ps, "bought a %s for $%d", shop_name(item), economy.shop_price(item))
+		case .No_Money:
+			place_toast(ps, "not enough money")
+		case .Full:
+			place_toast(ps, "there is no room for another")
+		}
+	}
+	if closed {
+		ps.shop_open = false
+		controls_init(&ps.controls, pointers) // the finger that closed it must not start walking
+	}
 }

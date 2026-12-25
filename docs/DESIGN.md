@@ -71,7 +71,9 @@ What is built today is in `docs/ARCHITECTURE.md` and `client/docs/client.md`. Th
 
 **Built (money-1).** A balance that begins at 200 and can go below zero, saved in a file of its own (`tv_money.mdix`) and shown at the top left, red and as "owe" below zero. A knock-out in the lab costs 50. The broker's room has a board with one contract on it at a time, which the player accepts, and which starts a clock of 600 s that runs in every scene and stops while the game is closed; a contract that runs out is replaced by the next at no cost. At the counter, the vessel in the player's hands is handed over: the whole of it is taken and the vessel is left empty in their hands. It pays the contract's reward if the contract was accepted and the vessel holds enough of what it asks for, made, at the purity; otherwise it pays the price of the day for what was made, and what was poured from a bottle is worth nothing. The grab button says what it would do and what it would fetch before it is pressed. Two contracts take turns, dilute sulfuric acid and ethyl acetate, and the tests make each from the real reactions. Not seen on a phone.
 
-**Not built.** Loans, selling off equipment, bets and payouts, the shop, prices for the raw chemicals, which are free for now so that making and selling is all profit, a cost for a contract that runs out, and any bill for dying in the arena.
+**Built.** The shop is started: a counter in the shop room sells medikits for $20, which the first aid cabinet uses up, one to a heal. It holds 5, and a new player has 1.
+
+**Not built.** Loans, selling off equipment, bets and payouts, prices for the raw chemicals, which are free for now so that making and selling is all profit, a cost for a contract that runs out, and any bill for dying in the arena.
 
 **Proposed.** These two wait for the owner's answer. The sale half of the second is built.
 

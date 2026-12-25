@@ -936,15 +936,20 @@ room_update :: proc(game: ^Game, state: rawptr, dt: f32) {
 			room_balloon_action(room, &game.loadout, action)
 		case carry.loadout_hands_full(&game.loadout):
 			room_toast(room, "hands full: hang the balloon on a hook, clamp it at the paint station, or burn it")
-		case carry.first_aid_use_ready(&room.first_aid, &room.props, &room.health):
+		case carry.first_aid_use_ready(&room.first_aid, &room.props, &room.health, game.econ.medikits):
 			poisoned := room.health.poison > 0
-			carry.first_aid_use(&room.first_aid, &room.health)
+			if carry.first_aid_use(&room.first_aid, &room.health, &game.econ) {
+				money_save(game)
+				room_toast(room, "medikit used, %d left", game.econ.medikits)
+			}
 			room_toast(room, poisoned ? "patched up, the poison is out" : "patched up, back to full health")
 		case carry.scale_zero_ready(&room.scale, &room.props):
 			carry.scale_zero(&room.scale, &room.props)
 			room_toast(room, "scale zeroed")
 		case carry.soap_use_ready(&room.soap, &room.props):
 			carry.soap_use(&room.soap)
+		case room.first_aid.aimed && room.props.held == -1 && game.econ.medikits <= 0:
+			room_toast(room, "no medikits: buy them at the shop")
 		case room.still.aimed && room.props.held == -1:
 			room_toast(room, carry.ml_of(&room.still.tank) > 0 ? "empty the receiver at the spout first" : "pour at least %d ml of water into the boiler first", int(carry.BOILER_MIN))
 		case room.props.held != -1:
@@ -1110,6 +1115,10 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 		draw_contents(w, h, &room.props.items[focus], target)
 	}
 	lines := carry.focus(&room.props) != -1 ? 1 : 0
+	held := room.props.held != -1
+	if held && ((room.oven.aimed && !room.oven.near) || (room.filler.aimed && !room.filler.near) || (room.still.aimed && !room.still.near)) {
+		draw_step_closer(w, h, lines + 1)
+	}
 	pickup_name_buf: [64]u8
 	if room.blueprint.active {
 		draw_blueprint_readout(w, h, &room.blueprint, lines)
@@ -1118,9 +1127,9 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	} else if room.oven.aimed && room.pour_target == -1 {
 		draw_oven_readout(w, h, &room.oven, lines)
 	} else if room.still.aimed && room.pour_target == -1 {
-		draw_still_readout(w, h, &room.still, lines, room.props.held != -1 && !room.still.near)
+		draw_still_readout(w, h, &room.still, lines)
 	} else if room.first_aid.aimed && room.pour_target == -1 {
-		draw_first_aid_readout(w, h, &room.first_aid, &room.health, lines)
+		draw_first_aid_readout(w, h, &room.first_aid, &room.health, game.econ.medikits, lines)
 	} else if room.soap.aimed && room.pour_target == -1 {
 		draw_soap_readout(w, h, &room.soap, lines)
 	} else if room.pickup.aimed && room.pour_target == -1 && !room.scale.aimed {
@@ -1147,7 +1156,7 @@ room_draw_ui :: proc(game: ^Game, state: rawptr) {
 	case carry.loadout_hands_full(&game.loadout):
 		draw_full_button(w, h)
 	case room.first_aid.aimed && room.props.held == -1:
-		label, ready := first_aid_label(&room.first_aid, &room.health)
+		label, ready := first_aid_label(&room.first_aid, &room.health, game.econ.medikits)
 		draw_station_button(w, h, label, ready)
 	case room.scale.aimed && room.props.held == -1:
 		draw_station_button(w, h, "zero", carry.scale_zero_ready(&room.scale, &room.props))
@@ -1262,6 +1271,7 @@ Lab_Cheat :: enum {
 	Money_Down,
 	Heal,
 	Water_In_Still,
+	Medikit,
 }
 
 LAB_CHEATS :: [Lab_Cheat]cstring {
@@ -1269,12 +1279,13 @@ LAB_CHEATS :: [Lab_Cheat]cstring {
 	.Money_Down     = "-$100",
 	.Heal           = "full heal",
 	.Water_In_Still = "500 ml in still",
+	.Medikit        = "+1 medikit",
 }
 
 CHEAT_MONEY :: 100
 
 room_cheat_panel :: proc(game: ^Game, room: ^Room, pointers: ^Pointers, w, h: f32) {
-	picked, closed := cheat_press(w, h, len(Lab_Cheat))
+	picked, closed := panel_press(w, h, len(Lab_Cheat))
 	if picked >= 0 {
 		switch Lab_Cheat(picked) {
 		case .Money_Up:
@@ -1288,6 +1299,10 @@ room_cheat_panel :: proc(game: ^Game, room: ^Room, pointers: ^Pointers, w, h: f3
 		case .Heal:
 			carry.health_init(&room.health)
 			room_toast(room, "cheat: healed")
+		case .Medikit:
+			game.econ.medikits = min(game.econ.medikits + 1, economy.MEDIKIT_MAX)
+			money_save(game)
+			room_toast(room, "cheat: medikits %d", game.econ.medikits)
 		case .Water_In_Still:
 			if room.still.stage == .Idle && room.still.standing {
 				carry.still_take_drop(&room.still, u16(chemistry.Id.Water), 500, carry.SINK_PURITY)

@@ -13,6 +13,7 @@ import "core:math"
 STREAM_DX :: f32(0.03) // grid cell of the liquid simulation, in metres
 STREAM_DT :: f32(8e-4) // length of one substep
 STREAM_GRID :: 44 // cells along each side of the simulated box, 1.32 m
+STREAM_BELOW :: 24 // and at most this many of them under the first drop, which leaves half a metre over it to arc up in
 MAX_STREAM :: 96 // most particles in flight at once
 DROP_ML :: f32(3.375) // the liquid one particle stands for: its cell cubed over eight
 REST_SPEED :: f32(0.15) // below this a particle counts as lying still
@@ -91,7 +92,7 @@ stream_spawn_ml :: proc(st: ^Stream, l: ^lab.Layout, world, vel: Vec3, compound:
 	span := f32(STREAM_GRID) * dx
 	if st.sim.count == 0 {
 		support := support_height(l, world.x, world.z, dx)
-		floor := max(support, world.y - f32(STREAM_GRID - 8) * dx)
+		floor := max(support, world.y - f32(STREAM_BELOW) * dx)
 		st.air_floor = floor > support + 0.001
 		// A particle comes to rest a little over three cells above the corner.
 		st.origin = {world.x - span * 0.5, floor - 2.9 * dx, world.z - span * 0.5}

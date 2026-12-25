@@ -314,7 +314,7 @@ the_money_is_put_in_fields_and_read_back_as_it_was :: proc(t: ^testing.T) {
 	f: savedata.Fields
 	defer savedata.fields_destroy(&f)
 	to_fields(&e, &f)
-	testing.expect_value(t, len(f.list), 8)
+	testing.expect_value(t, len(f.list), 9)
 	read, found := from_source(savedata.fields_source(&f))
 	testing.expect(t, found, "found")
 	testing.expect_value(t, read.balance, i32(-35))

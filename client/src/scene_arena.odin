@@ -606,7 +606,7 @@ ARENA_CHEATS :: len(arena.TEST_BALLOONS) + 2 // the test balloons, then the two 
 // The cheats of the arena. A test balloon fills the basket with one effect. The two switches stay until tapped again.
 // The match waits while the panel is open.
 arena_cheat_panel :: proc(a: ^Arena, pointers: ^Pointers, w, h: f32) {
-	picked, closed := cheat_press(w, h, ARENA_CHEATS)
+	picked, closed := panel_press(w, h, ARENA_CHEATS)
 	switch {
 	case picked < 0:
 	case picked == ARENA_CHEATS - 2:

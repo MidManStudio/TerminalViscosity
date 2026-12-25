@@ -389,6 +389,33 @@ add_broker :: proc(l: ^Layout) {
 	add_box(l, edge, {BROKER_BOARD_SIZE.x + 0.1, 0.06, 0.08}, green, 1)
 }
 
+// The shop's room has a counter along its north wall, facing the door, with a medikit on it, a shelf of boxes behind,
+// and a lit sign over that.
+SHOP_COUNTER :: Rect{-1.5, -3.6, 1.5, -2.7}
+
+// The box that the crosshair is tested against: the counter and what stands on it.
+shop_counter_box :: proc() -> (lo, hi: [3]f32) {
+	return {SHOP_COUNTER.min_x, 0, SHOP_COUNTER.min_z}, {SHOP_COUNTER.max_x, COUNTER_HEIGHT + 0.3, SHOP_COUNTER.max_z}
+}
+
+add_shop :: proc(l: ^Layout) {
+	add_counter(l, SHOP_COUNTER)
+	cz := (SHOP_COUNTER.min_z + SHOP_COUNTER.max_z) * 0.5
+	amber := place_color(.Shop)
+	red := [4]u8{220, 50, 50, 255}
+	// The medikit: a white case with a red cross on its front.
+	add_box(l, {0, COUNTER_HEIGHT + 0.11, cz}, {0.36, 0.22, 0.18}, {236, 238, 240, 255}, 0, 0.6)
+	add_box(l, {0, COUNTER_HEIGHT + 0.11, cz + 0.093}, {0.14, 0.045, 0.006}, red, 0.4)
+	add_box(l, {0, COUNTER_HEIGHT + 0.11, cz + 0.093}, {0.045, 0.14, 0.006}, red, 0.4)
+	// The shelf on the wall with boxes on it, and the sign.
+	add_box(l, {0, 1.55, -3.86}, {2.8, 0.05, 0.28}, COLOR_METAL, 0, 0.5)
+	for x, i in ([5]f32{-1.1, -0.55, 0, 0.55, 1.1}) {
+		height := f32(i % 2 == 0 ? 0.3 : 0.22)
+		add_box(l, {x, 1.575 + height * 0.5, -3.86}, {0.34, height, 0.2}, {150, 120, 84, 255}, 0, 0.2)
+	}
+	add_box(l, {0, 2.35, -3.97}, {1.8, 0.4, 0.06}, amber, 1)
+}
+
 build_place :: proc(l: ^Layout, p: Place) {
 	if p == .Lab {
 		build(l)
@@ -421,6 +448,9 @@ build_place :: proc(l: ^Layout, p: Place) {
 	}
 	if p == .Broker {
 		add_broker(l)
+	}
+	if p == .Shop {
+		add_shop(l)
 	}
 	l.walk = place_walk(s)
 	x, z, yaw := door_arrival(p, 0)

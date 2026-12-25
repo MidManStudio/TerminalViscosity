@@ -25,6 +25,7 @@ Filler :: struct {
 	generation: int,
 	aimed:      bool, // the crosshair is on the station, and nothing nearer
 	aimed_t:    f32,
+	near: bool, // the player stands close enough to pour in
 	at:         lab.Placement, // where the station stands. It carries its balloon with it when it is moved
 	standing:   bool, // whether it stands in the lab at all. A station that is picked up has nothing to aim at or fill
 }
@@ -123,13 +124,14 @@ filler_aim :: proc(f: ^Filler, props: ^Props, v: View) -> bool {
 	t, hit := ray_box(eye, dir, lab.FILLER_AIM_LOW, lab.FILLER_AIM_HIGH)
 	f.aimed_t = t
 	f.aimed = hit && f.standing && f.present && t <= REACH && (props.aimed == -1 || t < props.aimed_t)
+	f.near = stands_to_pour(v, lab.filler_mouth_at(f.at))
 	return f.aimed
 }
 
 // The pour button is ready for the station: something is held, the crosshair is on
 // the station and close enough, and no vessel is the better target.
 filler_pour_ready :: proc(f: ^Filler, props: ^Props) -> bool {
-	return props.held != -1 && f.aimed && f.aimed_t <= POUR_REACH && pour_target(props) == -1
+	return props.held != -1 && f.aimed && f.near && pour_target(props) == -1
 }
 
 // The point a pour is aimed at when the target is the station: just above the rim

@@ -14,6 +14,7 @@ import "lab"
 import "core:math"
 import "core:math/linalg"
 import "core:fmt"
+import "economy"
 import "balloon"
 import "softbody"
 
@@ -514,7 +515,9 @@ selftest_lab_equipment :: proc(failures: ^int) {
 		aimed = true,
 	}
 	props.held = -1
-	check(failures, carry.first_aid_use(&aid, &health) && health.hp == carry.HEALTH_MAX, "the first aid cabinet puts a hurt player back at full health")
+	purse: economy.Economy
+	economy.economy_init(&purse)
+	check(failures, carry.first_aid_use(&aid, &health, &purse) && health.hp == carry.HEALTH_MAX && purse.medikits == economy.START_MEDIKITS - 1, "the first aid cabinet uses a medikit to put a hurt player back at full health")
 }
 
 // Whether two boxes (x, y, width, height) overlap.
@@ -586,10 +589,10 @@ selftest_panels :: proc(failures: ^int) {
 		fits &&= box_on_screen(action, w, h) && action.w >= 44 && close.w >= 44 && box_on_screen(gauge, w, h)
 		fits &&= !boxes_overlap(action, close) && !boxes_overlap(action, gauge) && !boxes_overlap(action, bar) && !boxes_overlap(gauge, bar)
 		for i in 0 ..< ARENA_CHEATS {
-			b := cheat_box(w, h, i)
+			b := panel_tile(w, h, i)
 			fits &&= box_on_screen(b, w, h) && b.w >= 44 && !boxes_overlap(b, close)
 			for j in 0 ..< i {
-				fits &&= !boxes_overlap(b, cheat_box(w, h, j))
+				fits &&= !boxes_overlap(b, panel_tile(w, h, j))
 			}
 		}
 		if !fits {

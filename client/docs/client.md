@@ -1013,7 +1013,7 @@ The lab keeps the state of its door and walks the player on through it while the
 **What it does:** The scene of a place of the building that is not the lab: the hallway and the shop, the range and the broker. It is made when the player comes into the place and let go when they go out, and while the player is in it there is nothing else in the world. `place_load` builds the place with `build_place` as one mesh, puts the player at the door they came through (`game_take_arrival`) or at the first door if they were not sent, and makes the controls. `place_update` walks the player with the same controls as the lab, a stick to walk and a drag to look, or W, A, S and D on a computer, and when they are in the floor of a door takes them through it (`game_go_door`). It stands still while the screen is going black. `place_draw` draws the mesh and the panels of the doors, `place_draw_ui` the name of the place at the top left and where the nearest door goes, and `place_unload` lets the mesh go.
 
 **Decisions:**
-- The shop and the range say "nothing here yet" in the corner, the hallway "hallway" and the broker "broker". They have no controls but the stick and the drag, and no way to jump, and only the broker's room has anything to do.
+- The range says "nothing here yet" in the corner, the hallway "hallway", the shop "shop" and the broker "broker". They have no controls but the stick and the drag, and no way to jump, and only the broker's room has anything to do.
 - It is one scene for four places, with a load procedure for each, because a scene's load takes no argument.
 
 **Doors.** The scene keeps the state of its doors, moves them every frame, and keeps which door the player walked into. While the screen goes black the player walks on through that door, and nothing else is done.
@@ -1541,7 +1541,7 @@ A player who is knocked out is drawn for the seconds of their death, falling ove
 - A frame that straddles an end of the middle is split, so a slow frame is not judged wrongly.
 - The boiler takes water only. Anything else that falls into the funnel is turned away and lost.
 - A run cannot start while the receiver holds the last catch, or with less than 50 ml in the boiler.
-- A pour is offered only when the player stands within 0.95 m of the funnel, over the floor. The box that the liquid in the air is worked out in reaches a little over half a metre from the lip, and a drop cannot leave it. The test is on where the player stands and not on where the held vessel is, which moves as it tips.
+- A pour is offered only when the player stands close enough that it arrives (`stands_to_pour` in `spout.odin`).
 
 **Tests:** `still_test.odin`.
 
@@ -1587,6 +1587,33 @@ A player who is knocked out is drawn for the seconds of their death, falling ove
 - In the lab: add or take $100, heal in full, and put 500 ml of sink water in the still. In the arena: the test balloons, bots that stand still, and balloons that are not used up.
 
 **Tests:** the self test checks that the buttons fit on several screen shapes.
+
+### `shop.odin`
+**What it does:** What the shop sells and what it costs, in package `economy`. The first thing on the shelf is the medikit. `shop_problem` says why something cannot be bought, `shop_buy` takes the money and adds one, and `use_medikit` uses one up.
+
+**Decisions:**
+- The owner asked for the shop to be started and for the medikit to be bought. Every number is a first guess: a new player has 1 medikit, one costs $20, and the first aid cabinet holds 5.
+- Nothing is bought on credit. Loans are a part of the plan that is not built.
+- The number of medikits is part of the money, and is saved with it. A save of before has 1.
+- Chemicals are not sold yet: how a drum works has to be decided first.
+
+**Tests:** `shop_test.odin`.
+
+### `shop_test.odin`
+**What it does:** Tests of buying and using a medikit, of the refusals with no money or no room, and of the number being saved and read back.
+
+### `shop_counter.odin`
+**What it does:** `shop_aim`, whether the crosshair is on the counter of the shop within reach, in package `carry`.
+
+**Tests:** `shop_counter_test.odin`.
+
+### `shop_counter_test.odin`
+**What it does:** The counter is aimed at from in front of it and not from the door or looking away, and cannot be walked through.
+
+### `shop_ui.odin`
+**What it does:** The screen of the shop: a tile for each thing it sells, bright when it can be bought and dim when not, the money the player has, and how many medikits are in the cabinet.
+
+**Tests:** the self test checks that the tiles fit on several screen shapes, as they are laid out like the cheat panel's.
 
 ## CI and Workflows
 
@@ -1758,6 +1785,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet for the vial and the equipment.
 - The drops got a `seq` and the stream a mouth, so that the view can join the drops of a pour into one stream and join it to the lip. The mouth is noted by the pour, by a tap and by the oven's spout, each only while liquid comes out, and tested with deliberate changes together with `jet.odin`.
 - Drops that lie still, or fall off a counter, now make puddles, so that the view does not draw them as dots. `spill_step` is not called by `stream_step`, because the room only steps the stream while drops are in the air, and puddles have to age when there are none. The room calls it every frame.
+- A pour from a step back lost all of its liquid into the reaction oven, the balloon fill unit and the water still. With the lip past the edge of a counter, the floor under the first drop is the real floor, and the box was then set with all but 15 cm of it under the lip, so nothing could arc up into a funnel. The box now reaches no more than 24 cells under the first drop (`STREAM_BELOW`), which leaves half a metre over it.
 
 ### `station.odin`
 - The bottle wall has four stocked taps and six empty ones, where it had ten liquids. The empty ones are locked and grey. The six bottles above them look empty, and what the wall is for after the shop comes is not decided.
@@ -1909,11 +1937,13 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The sizes of the hallway and the rooms, where the doors are, and the quarter second of the fade are first guesses.
 - The stateless `door_openness` and its two distances were taken out for the state that moves, because a door that is worked out from where the player stands twitches when they stand near the edge of it. The mirrored `across` in `door_walk_through` cannot be told apart from the right one: its sign cancels, since the position is built from the same vector. All of 23 other deliberate changes were caught.
 - The broker's room got a counter and a board. An existing test said that no room but the lab has anything to walk round, which is not true of the broker's now, and was changed. 8 deliberate changes were caught, and two of them did not compile at first, since taking a box out left a variable unused, and were written again.
+- The shop has a counter with a medikit on it, a shelf and a sign (`add_shop`).
 
 ### `building_test.odin`
 - Written with `building.odin`.
 - The numbers of the hallway, its doors, its door zones, its arrivals and its walls are for 6 m wide.
 - One test was added for the broker's room, and one that said that no room but the lab has anything to walk round was changed to allow the broker's counter.
+- The shop's counter is one thing to walk round, and the range is the plain room that the broker's is compared with.
 
 ### `hang_test.odin`
 - Written with the carrying of the rack and the cabinet in `blueprint.odin`.
@@ -1983,6 +2013,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `draw_health` takes the poison, and `poison_wash` is new. A headless run of the lab with a poison put on the player counted 318 pixels of the colour of the word poisoned against none before, and the edge of the screen went from 153, 164, 179 to 141, 169, 166. Both went back after the cabinet. Not seen on a phone.
 - `draw_money`, `draw_hud_line`, `broker_label` and `draw_board_readout` are new. They were drawn in the headless run and counted by colour, and not seen on a phone.
 - A vessel with water in it now says how pure the water is, as a band and a percentage.
+- The first aid cabinet says how many medikits it has, and says where to buy them when it is empty.
 
 ### `lab_mesh.odin`
 - None recorded yet.
@@ -2021,6 +2052,8 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The water still is in the lab: pouring in, the distil button, its screen, which pauses the lab, and filling at its spout.
 - The lab has a cheat button and its panel.
 - Known and not fixed: a pour into the reaction oven or the balloon fill unit from a step back is offered and does not arrive, for the reason given in `still.odin`.
+- The first aid cabinet uses up a medikit and the money is saved. A cheat adds one.
+- The pour into the reaction oven and the balloon fill unit from a step back, noted here before as not fixed, is fixed in `stream.odin`.
 
 ### `scene.odin`
 - The scenes have four more, the table has them, and the game has the arrival, the fade and the memory of the lab. Checked with 10 deliberate changes to the fade and the arrival and the mapping of places to scenes, by building the client with its selftest each time: all were caught. The loading of each scene's own procedures is not covered by the selftest, which cannot call them: that the shop's scene loads the shop is only checked by the headless run.
@@ -2034,6 +2067,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The shop and the range say "nothing here yet", the hallway "hallway" and the broker "broker", at the top left in the size of the health text of the arena. That is a guess.
 - The player no longer stands still while the screen goes black. It has run headless: the door was open on arrival, the player went from 1.5 m in front of the west door to 0.4 m into its wall in the 0.4 s, and the scene was switched.
 - The scene holds the vessel that is carried, and has the broker's room. A headless run drew the hallway with a vessel in the hands and with empty hands, and the lower right quarter of the picture came to a sum of 82319607 against 90011111, so the vessel and the hands are drawn. With the crosshair on the board, 4975 pixels of the green of the contract were on the screen, and none once the contract was delivered. Not seen on a phone.
+- The shop has its button and its screen.
 
 ### `door_view.odin`
 - New, and not seen on a phone. The panels are drawn as flat boxes in the middle of the thickness of the wall, so that open they are inside it, which the headless run could not show.
@@ -2085,6 +2119,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - `selftest_door_fade` is new: 3 lines, which with the 192 before make 195. Two older lines of the door test, that the screen is black in a quarter of a second and back in another quarter, now say 0.4: 24 to 25 frames to black and no more than 50 in all.
 - `selftest_deaths` is new: 7 lines, which with the 195 before make 202. The state hash changed again, to 0x4ed983e0a421dfa9, because the way a player was knocked out and the clouds of gas are in it.
 - The layout checks count the cheat button, and check the buttons of the still and of the cheat panel.
+- The cabinet check gives it a purse.
 
 ### `softbody_bench.odin`
 - None recorded yet.
@@ -2127,6 +2162,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - None recorded yet. The limit of 1.35, the two second wait for a new balloon, and the 1000 ml rest volume are assumptions to tune by playing. A filled balloon cannot be taken off the clamp yet.
 
 - The first tests of drops at a moved filler proved nothing. The box of the stream is fixed where the first drop is, so a later drop far away was refused, and the drop at the old place was not caught for that reason and not because the filler had moved. Six deliberate changes got through because of it, and now each drop has a stream of its own and the test checks that the drop is in the air.
+- A pour is offered only when `stands_to_pour` says that it arrives.
 
 ### `workstation.odin`
 - None recorded yet. The fifth that gets out of the hood is a first guess.
@@ -2137,6 +2173,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The full pour into the funnel passed the first time it ran, which is a reason to doubt it. Turning off the aim at the funnel made it fail, so it does check the aim.
 - The first run of the change-on-purpose check applied nothing, as in `effects_test.odin`, and was redone. All twelve changes made at least one test fail.
 - Written with `felt_poison`.
+- The pour button is judged by where the player stands.
 
 ### `filler_view.odin`
 - None recorded yet. Not seen on a phone: the scale of the balloon, how it hangs, how limp it looks empty, how it swells, and what its soft body costs on the old phone. If it is too slow, the mesh detail and the substeps at the top of the file are the first things to lower.
@@ -2149,6 +2186,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 - The tests of a moved oven had the same flaw as those of the filler, a stream whose box was fixed by the first drop, and were rewritten the same way.
 - The rules of filling a vessel at the spout moved to `spout.odin`, so that the water still shares them. The oven does what it did.
+- A pour is offered only when `stands_to_pour` says that it arrives.
 
 ### `oven_test.odin`
 - The oven tests use water and sulfuric acid in the right order and the wrong order, and a `port` helper to fill the ports with a purity.
@@ -2156,6 +2194,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - A first test put drops over all four ports at once and found ports 3 and 4 empty. The simulation box is set by the first drop and is a metre and a third wide, which does not hold the whole oven, so a drop outside it is refused. The test now does one port at a time. A pour from a vessel stays near one port, so the game does not meet this.
 - The first test of the speed let out no drop in its first frame, because a drop of eight times the size takes two frames of flow to gather. The test now runs two frames before it looks.
 - All nineteen deliberate changes to the oven, taps, and speed made at least one test fail.
+- The pour button is judged by where the player stands.
 
 ### `oven_view.odin`
 - None recorded yet. The lights have not been seen on a phone.
@@ -2243,14 +2282,17 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 ### `economy.odin`
 - Written with the money loop. 67 deliberate changes to this file and `economy_save.odin` were tried. Six survived the first tests. Five were answered with tests: exactly half a millilitre short of the amount, a sale rounding up as well as down (0.6 and 18.8), a serial of zero, the last compound as a contract line, and time that has gone backwards. One is equivalent and stays: `>` for `>=` on the purity, with its allowance of 0.005, differs only where a float sum falls exactly on the purity asked, and a test is not put on a float edge. One change that dropped a band left a variable unused and did not compile, and was written again.
+- `Economy` counts the medikits.
 
 ### `economy_save.odin`
 - Written with the money loop. A first version checked the number of the compound after making it a compound, which would have let 65537 wrap round to water. It is checked before, and a line of the test pins it.
 - `to_fields` and `from_source` were added, with the check of a contract's numbers shared with the text. The first attempt in the tests used `contract_compound` 65537, which a cast would have made water, and it is refused.
+- The medikits are saved, in the text and in the fields.
 
 ### `economy_test.odin`
 - Written with `economy.odin`. The tests of the two contracts make them from the real reactions and not from numbers, so that a contract that cannot be made fails a test.
 - Tests were added for the money as fields, with a contract missing its reward, since a deliberate change showed that a missing number was not tried.
+- The save has one field more.
 
 ### `arena.odin`
 - `Slot` has the whole mixture and the two fields the wire needs. The practice balloon is 300 ml of tap water.
@@ -2379,6 +2421,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The cloud's reach and time come from the world. It had been 1.2 m wide for 4 s whatever the burst, and the 4 s was only agreed by the same number in two places. A death is drawn from the player's own place and heading when they were knocked out, not from where they are after, which is the same.
 - An empty basket asked for a press to reload. It now reloads by itself, and the toast and the hint line say so.
 - The arena has a cheat button and its panel: test balloons, bots that stand still, and balloons that are not used up. The match waits while it is open.
+- The cheat panel's layout procs were renamed.
 
 ### `arena.fs`
 - None recorded yet. Both versions pass `glslangValidator` and the desktop one compiled and ran on a software OpenGL context in a headless test, and neither has been seen on a device.
@@ -2438,6 +2481,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - The scale was at one place and is where the stations of the props have it, and its plate and its aim box turn with it.
 - `first_aid_aim` read the constants of the box where the cabinet was fixed, and reads where the cabinet hangs now. It clears its answer first, so that a cabinet that is carried is not aimed at from the last frame.
 - The cabinet is ready for a poison alone and takes it out with the health. Seven deliberate changes to it were all caught. The cabinet's rest used to be lost through a door, because the room was built again with the rest at zero, so a walk out and back skipped it; `Lab_Memory` keeps it now. That part was compiled and not run.
+- The first aid cabinet uses up a medikit, and does nothing when it has none. The rest of 30 s stays.
 
 ### `broker.odin`
 - Written with the money loop. A first version chose the nearer of the counter and the board when both were in line, and a deliberate change showed that no test could reach it, because they are never in one line, so the choice was taken out. 26 deliberate changes to this file and to the new procedures of `carry.odin` were all caught, 14 here.
@@ -2449,6 +2493,7 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 - Two mistakes of the tests, not of the code: a vial that was meant to be too far from a hole was only a hole's width from the next one, and a vial that was let go of at the end of a test was drawn into the hole beside it, as it should be.
 - None recorded yet for the moved scale.
 - Written with the poison of the cabinet. A line that could not fail, that the cabinet rests after the second use, was replaced by one that checks the rest is 30 s.
+- The cabinet's tests give it medikits, and one covers the empty cabinet.
 
 ### `touch.odin`
 - Tested with 36 deliberate changes, one at a time, in a copy of the package: 35 were caught and one change survived, which swaps `>` for `>=` at the exact edge of the dead zone, where both give zero, so it is the same code. Survivors before that were a clamp that no test pinned by numbers, an aim finger whose movement was never added after another finger's, and two lines that did nothing and were taken out (a second cap on the number of fingers inside `update`, which the slot check already does, and a check that the turn was above zero before cutting it, which the comparison with the cap already covers). The runner is not kept in the repo.
@@ -2492,25 +2537,45 @@ The moved-scale tests check that a scale weighs what is on it where it stands no
 
 ### `spout.odin`
 - None recorded yet.
+- `stands_to_pour` is the one rule for how close to a funnel a pour is offered, 1.15 m over the floor, used by the oven, the fill unit and the still. The first cure that was tried was only this limit, at 0.95 m, which hid the fault in `stream.odin` rather than fixing it.
 
 ### `still.odin`
 - The pour was first offered by how near the held vessel was, which moved as it tipped and took the offer back in the middle of a pour. It goes by where the player stands.
 - None of it has been seen on a phone. The band, the times and the reach are guesses to tune.
+- The reach of a pour is now the rule of `spout.odin`, and is longer than before, with the fault in the liquid box fixed.
 
 ### `still_test.odin`
 - None recorded yet.
+- A test pours from a step back into the oven, the fill unit and the still.
 
 ### `still_shape.odin`
 - None recorded yet.
 
 ### `still_ui.odin`
 - None recorded yet.
+- A line says to step closer when a vessel is held at a funnel that it would not reach.
 
 ### `cheat_ui.odin`
 - None recorded yet.
+- `panel_tile` and `panel_press` were named for the cheat panel. The shop uses them too.
 
 ### `test_balloons.odin`
 - None recorded yet.
 
 ### `test_balloons_test.odin`
+- None recorded yet.
+
+### `shop.odin`
+- None recorded yet. Nothing of the shop has been seen on a phone.
+
+### `shop_test.odin`
+- None recorded yet.
+
+### `shop_counter.odin`
+- None recorded yet.
+
+### `shop_counter_test.odin`
+- None recorded yet.
+
+### `shop_ui.odin`
 - None recorded yet.

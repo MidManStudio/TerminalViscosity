@@ -456,10 +456,12 @@ draw_station_button :: proc(w, h: f32, label: cstring, ready: bool) {
 }
 
 // What the grab button says at the first aid cabinet, and whether it would do anything.
-first_aid_label :: proc(fa: ^carry.First_Aid, h: ^carry.Health) -> (label: cstring, ready: bool) {
+first_aid_label :: proc(fa: ^carry.First_Aid, h: ^carry.Health, medikits: i32) -> (label: cstring, ready: bool) {
 	switch {
-	case carry.first_aid_ready(fa, h):
+	case carry.first_aid_ready(fa, h, medikits):
 		return "heal", true
+	case medikits <= 0:
+		return "empty", false
 	case fa.cooldown > 0:
 		return "wait", false
 	}
@@ -516,16 +518,18 @@ draw_soap_readout :: proc(w, h: f32, sp: ^carry.Soap, line: int) {
 }
 
 // The line about the first aid cabinet, under the crosshair.
-draw_first_aid_readout :: proc(w, h: f32, fa: ^carry.First_Aid, health: ^carry.Health, line: int) {
-	buf: [64]u8
+draw_first_aid_readout :: proc(w, h: f32, fa: ^carry.First_Aid, health: ^carry.Health, medikits: i32, line: int) {
+	buf: [96]u8
 	text: string
 	switch {
-	case carry.first_aid_ready(fa, health):
-		text = fmt.bprintf(buf[:63], "first aid: ready")
+	case medikits <= 0:
+		text = fmt.bprintf(buf[:95], "first aid: empty, the shop sells medikits")
+	case carry.first_aid_ready(fa, health, medikits):
+		text = fmt.bprintf(buf[:95], "first aid: medikits %d", medikits)
 	case fa.cooldown > 0:
-		text = fmt.bprintf(buf[:63], "first aid: ready again in %d s", int(fa.cooldown + 0.999))
+		text = fmt.bprintf(buf[:95], "first aid: ready again in %d s, medikits %d", int(fa.cooldown + 0.999), medikits)
 	case:
-		text = fmt.bprintf(buf[:63], "first aid: nothing to heal")
+		text = fmt.bprintf(buf[:95], "first aid: nothing to heal, medikits %d", medikits)
 	}
 	buf[len(text)] = 0
 	font := i32(max(f32(16), h * 0.032))

@@ -18,7 +18,7 @@ MONEY_LIMIT :: 1_000_000_000 // a balance read from a file is believed up to thi
 serialize :: proc(e: ^Economy) -> string {
 	c := e.contract
 	return fmt.aprintf(
-		"balance=%d\nserial=%d\ncontract=%d,%d,%d,%d,%d,%d\n",
+		"balance=%d\nserial=%d\ncontract=%d,%d,%d,%d,%d,%d\nmedikits=%d\n",
 		e.balance,
 		e.serial,
 		int(c.state),
@@ -27,6 +27,7 @@ serialize :: proc(e: ^Economy) -> string {
 		int(c.min_purity * 1000 + 0.5),
 		c.reward,
 		int(c.seconds_left * 1000 + 0.5),
+		e.medikits,
 	)
 }
 
@@ -51,6 +52,10 @@ deserialize :: proc(text: string) -> (e: Economy, found: bool) {
 		case "serial":
 			if n, ok := strconv.parse_int(value, 10); ok && n >= 1 && n <= MONEY_LIMIT {
 				e.serial, found = u32(n), true
+			}
+		case "medikits":
+			if n, ok := strconv.parse_int(value, 10); ok && n >= 0 && n <= int(MEDIKIT_MAX) {
+				e.medikits, found = i32(n), true
 			}
 		case "contract":
 			if c, ok := read_contract(value); ok {
@@ -112,6 +117,7 @@ to_fields :: proc(e: ^Economy, f: ^savedata.Fields) {
 	c := e.contract
 	savedata.fields_put_int(f, "balance", int(e.balance))
 	savedata.fields_put_int(f, "serial", int(e.serial))
+	savedata.fields_put_int(f, "medikits", int(e.medikits))
 	savedata.fields_put_int(f, "contract_state", int(c.state))
 	savedata.fields_put_int(f, "contract_compound", int(c.compound))
 	savedata.fields_put_int(f, "contract_ml", int(c.ml))
@@ -130,6 +136,9 @@ from_source :: proc(s: savedata.Source) -> (e: Economy, found: bool) {
 	}
 	if n, ok := savedata.source_int(s, "serial"); ok && n >= 1 && n <= MONEY_LIMIT {
 		e.serial, found = u32(n), true
+	}
+	if n, ok := savedata.source_int(s, "medikits"); ok && n >= 0 && n <= int(MEDIKIT_MAX) {
+		e.medikits, found = i32(n), true
 	}
 	contract_read := false
 	names := [6]string{"contract_state", "contract_compound", "contract_ml", "contract_purity", "contract_reward", "contract_left"}

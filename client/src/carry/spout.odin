@@ -13,6 +13,17 @@ import "../lab"
 
 SPOUT_FLOW :: f32(110) // ml a second out of a spout, at normal speed
 
+// How close, over the floor, the player has to stand to a funnel for a pour from a held vessel to get there.
+POUR_STAND_REACH :: f32(1.15)
+
+// Whether a pour into `mouth` would arrive. The box that the liquid in the air is worked out in is 1.32 m wide, and a
+// drop cannot leave it, so from too far off it falls short. It goes by where the player stands and not where the held
+// vessel is, which moves as it tips.
+stands_to_pour :: proc(v: View, mouth: Vec3) -> bool {
+	dx, dz := v.eye.x - mouth.x, v.eye.z - mouth.z
+	return dx * dx + dz * dz <= POUR_STAND_REACH * POUR_STAND_REACH
+}
+
 // Whether the held vessel is near enough to the spout to be filled from it, by the same rule as a tap: upright, with
 // room, within half a metre sideways, and not too far over or under the tip, and there is liquid in the tank.
 spout_under :: proc(tank: ^chemistry.Mixture, standing: bool, nozzle: Vec3, props: ^Props) -> bool {

@@ -40,6 +40,7 @@ Oven :: struct {
 	refused:    f32, // seconds until a refusal may be told again
 	aimed:      bool, // the crosshair is on the oven, and nothing nearer
 	aimed_t:    f32,
+	near: bool, // the player stands close enough to pour in
 	aimed_port: int, // the port nearest where the crosshair is, or -1
 	at:         lab.Placement, // where the oven stands. It carries what is in it with it when it is moved
 	standing:   bool, // whether it stands in the lab at all. An oven that is picked up takes nothing in and gives nothing out
@@ -163,6 +164,7 @@ oven_aim :: proc(o: ^Oven, props: ^Props, v: View) -> bool {
 	o.aimed_t = t
 	o.aimed = hit && o.standing && t <= REACH && (props.aimed == -1 || t < props.aimed_t)
 	o.aimed_port = -1
+	o.near = false
 	if o.aimed {
 		// Which port the crosshair points at is where its line is over the funnels,
 		// not where it first meets the box, so follow it back to their depth.
@@ -172,6 +174,7 @@ oven_aim :: proc(o: ^Oven, props: ^Props, v: View) -> bool {
 		}
 		i := int((x - lab.MIXER.min_x) / lab.MIXER_PORT_SPACING)
 		o.aimed_port = clamp(i, 0, lab.MIXER_PORTS - 1)
+		o.near = stands_to_pour(v, lab.mixer_port_at(o.at, o.aimed_port))
 	}
 	return o.aimed
 }
@@ -179,7 +182,7 @@ oven_aim :: proc(o: ^Oven, props: ^Props, v: View) -> bool {
 // The pour button is ready for the oven: a vessel is held, the crosshair is on the
 // oven and close enough, the ports are open, and no vessel is the better target.
 oven_pour_ready :: proc(o: ^Oven, props: ^Props) -> bool {
-	return props.held != -1 && o.aimed && o.aimed_t <= POUR_REACH && o.state == .Idle && pour_target(props) == -1
+	return props.held != -1 && o.aimed && o.near && o.state == .Idle && pour_target(props) == -1
 }
 
 // The run button is ready: nothing is held, the crosshair is on the oven, and a run

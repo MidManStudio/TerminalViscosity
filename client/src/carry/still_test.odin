@@ -353,3 +353,57 @@ a_pour_is_offered_only_from_close_enough_that_it_all_lands :: proc(t: ^testing.T
 	}
 	testing.expect(t, offered >= 2 && offered < len(rows), "offered from the counter and not from a step back")
 }
+
+@(test)
+a_pour_from_a_step_back_arrives_in_every_funnel :: proc(t: ^testing.T) {
+	// Far enough back that the lip is past the edge of the counter, over the floor.
+	for which in 0 ..< 3 {
+		scene := pour_scene()
+		defer free_pour_scene(scene)
+		o: Oven
+		oven_init(&o)
+		f: Filler
+		filler_init(&f)
+		s: Still
+		still_init(&s)
+		m := which == 0 ? lab.mixer_port_at(o.at, 1) : which == 1 ? lab.filler_mouth_at(f.at) : lab.still_mouth_at(s.at)
+		scene.p.x, scene.p.z = m.x, m.z + (m.z < 0 ? f32(1.05) : f32(-1.05))
+		look_at(scene.p, m - {0, 0.12, 0})
+		props_add(scene.props, scene.l, .Beaker, 0, 0, id(.Water), 300)
+		scene.props.held = 0
+		events: [MAX_EVENTS]Oven_Event
+		fills: [MAX_EVENTS]Fill_Result
+		for _ in 0 ..< 700 {
+			scene.props.pouring = true
+			update(scene.props, scene.l, scene.p, TICK)
+			switch which {
+			case 0:
+				oven_aim(&o, scene.props, view_of(scene.p))
+				if oven_pour_ready(&o, scene.props) {
+					pour_flow_to(scene.props, scene.st, scene.l, TICK, oven_mouth(&o), true)
+				}
+				stream_step(scene.st, 21)
+				oven_capture(scene.st, &o, &events)
+			case 1:
+				filler_aim(&f, scene.props, view_of(scene.p))
+				if filler_pour_ready(&f, scene.props) {
+					pour_flow_to(scene.props, scene.st, scene.l, TICK, filler_mouth(&f), true)
+				}
+				stream_step(scene.st, 21)
+				filler_capture(scene.st, &f, view_of(scene.p).eye, &fills)
+			case:
+				still_aim(&s, scene.props, view_of(scene.p))
+				if still_pour_ready(&s, scene.props) {
+					pour_flow_to(scene.props, scene.st, scene.l, TICK, still_mouth(&s), true)
+				}
+				stream_step(scene.st, 21)
+				still_capture(scene.st, &s)
+			}
+		}
+		got := s.boiler_ml + ml_of(&f.mix)
+		for port in o.ports {
+			got += port.ml
+		}
+		testing.expectf(t, got > 295, "funnel %d got %v ml of 300", which, got)
+	}
+}

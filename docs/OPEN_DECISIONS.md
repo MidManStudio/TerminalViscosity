@@ -12,6 +12,12 @@
 
 ## Open
 
+### The shop (see `shop.odin` in `client/docs/client.md`)
+
+- **Decided by the owner.** The shop sells chemicals by the litre, empty dispensers, glassware, stations and equipment. A bought chemical comes as a drum that goes on a dispenser. The medikit is bought.
+- **First guesses.** A medikit is $20, the cabinet holds 5, and a new player has 1. Nothing is sold on credit.
+- **Open.** The size of a drum, whether the starting money covers a dispenser as well as a drum, and when the lab starts empty.
+
 ### The water still (see `still.odin` in `client/docs/client.md`)
 
 - **Decided by the owner.** Two stages, holding the heat and then switching flasks, and distilled or ultra pure water by skill.

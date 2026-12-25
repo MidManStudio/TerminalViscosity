@@ -29,8 +29,8 @@ draw_cheat_button :: proc(w, h: f32) {
 	}
 }
 
-// Where button `i` of the panel is, a row at a time.
-cheat_box :: proc(w, h: f32, i: int) -> [4]f32 {
+// Where button `i` of a panel is, a row at a time. The cheat panel and the shop lay their buttons out with this.
+panel_tile :: proc(w, h: f32, i: int) -> [4]f32 {
 	p := book_panel(w, h)
 	close := book_close_button(w, h)
 	top := close.y + close.w + 16
@@ -41,7 +41,7 @@ cheat_box :: proc(w, h: f32, i: int) -> [4]f32 {
 }
 
 // What a press on the panel did this frame: the button that was tapped or -1, and whether it was the close button.
-cheat_press :: proc(w, h: f32, count: int) -> (picked: int, closed: bool) {
+panel_press :: proc(w, h: f32, count: int) -> (picked: int, closed: bool) {
 	picked = -1
 	if !rl.IsMouseButtonPressed(.LEFT) {
 		return
@@ -51,7 +51,7 @@ cheat_press :: proc(w, h: f32, count: int) -> (picked: int, closed: bool) {
 		return -1, true
 	}
 	for i in 0 ..< count {
-		if inside(pointer, cheat_box(w, h, i)) {
+		if inside(pointer, panel_tile(w, h, i)) {
 			return i, false
 		}
 	}
@@ -69,6 +69,6 @@ draw_cheat_panel :: proc(w, h: f32, title: cstring, labels: []cstring, lit: []bo
 	for label, i in labels {
 		on := i < len(lit) && lit[i]
 		fill := on ? rl.Color{120, 80, 10, 240} : rl.Color{24, 36, 50, 240}
-		draw_button(cheat_box(w, h, i), label, fill, on ? rl.Color{255, 210, 90, 255} : rl.Color{200, 210, 222, 200}, rl.RAYWHITE)
+		draw_button(panel_tile(w, h, i), label, fill, on ? rl.Color{255, 210, 90, 255} : rl.Color{200, 210, 222, 200}, rl.RAYWHITE)
 	}
 }

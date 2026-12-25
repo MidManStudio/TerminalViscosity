@@ -247,7 +247,7 @@ the_buttons_are_ready_for_the_oven_only_when_they_should_be :: proc(t: ^testing.
 	l, p, props := make_scene()
 	defer free_scene(l, p, props)
 	o := loaded_oven(port(.Water, 100), {}, {}, {})
-	o.aimed, o.aimed_t = true, 0.8
+	o.aimed, o.aimed_t, o.near = true, 0.8, true
 	testing.expect(t, oven_run_ready(&o, props), "nothing held, the oven aimed at, something loaded")
 	testing.expect(t, !oven_pour_ready(&o, props), "nothing to pour")
 
@@ -255,9 +255,9 @@ the_buttons_are_ready_for_the_oven_only_when_they_should_be :: proc(t: ^testing.
 	props.held = 0
 	testing.expect(t, !oven_run_ready(&o, props), "hands are full")
 	testing.expect(t, oven_pour_ready(&o, props), "a vessel to pour")
-	o.aimed_t = POUR_REACH + 0.2
-	testing.expect(t, !oven_pour_ready(&o, props), "too far")
-	o.aimed_t = 0.8
+	o.near = false
+	testing.expect(t, !oven_pour_ready(&o, props), "standing too far back for it to arrive")
+	o.near = true
 	props.held = -1
 
 	fill_with(&o.tank, id(.Ethyl_Acetate), 10)

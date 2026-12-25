@@ -6,6 +6,7 @@
 package carry
 
 import "../chemistry"
+import "../economy"
 import "../lab"
 
 // What the first aid cabinet and the scale of the lab do. Where they stand is in package lab.
@@ -14,8 +15,9 @@ import "../lab"
 
 FIRST_AID_COOLDOWN :: f32(30) // seconds before the cabinet can be used again. A first guess.
 
-// The cabinet: using it puts the player back at full health at once and takes any poison out, and then it has to
-// be left alone for a while. It is the only way health comes back in the lab.
+// The cabinet: using it takes one of the medikits that it holds, puts the player back at full health at once and takes
+// any poison out, and then it has to be left alone for a while. It is the only way health comes back in the lab. The
+// medikits are bought at the shop, and how many there are is part of the player's money and stock.
 First_Aid :: struct {
 	cooldown: f32, // seconds until it can be used again, 0 when it can
 	aimed:    bool, // the crosshair is on it, within reach, with nothing nearer
@@ -37,19 +39,21 @@ first_aid_aim :: proc(fa: ^First_Aid, props: ^Props, v: View) -> bool {
 	return fa.aimed
 }
 
-// Whether using it would do anything: the player is hurt or poisoned, and it has not been used lately.
-first_aid_ready :: proc(fa: ^First_Aid, h: ^Health) -> bool {
-	return fa.cooldown <= 0 && (h.hp < HEALTH_MAX - 0.5 || h.poison > 0)
+// Whether using it would do anything: there is a medikit, the player is hurt or poisoned, and it has not been used
+// lately.
+first_aid_ready :: proc(fa: ^First_Aid, h: ^Health, medikits: i32) -> bool {
+	return medikits > 0 && fa.cooldown <= 0 && (h.hp < HEALTH_MAX - 0.5 || h.poison > 0)
 }
 
 // Whether the grab button would use it now: it is aimed at, the hands are empty, and it is ready.
-first_aid_use_ready :: proc(fa: ^First_Aid, props: ^Props, h: ^Health) -> bool {
-	return fa.aimed && props.held == -1 && first_aid_ready(fa, h)
+first_aid_use_ready :: proc(fa: ^First_Aid, props: ^Props, h: ^Health, medikits: i32) -> bool {
+	return fa.aimed && props.held == -1 && first_aid_ready(fa, h, medikits)
 }
 
-// Uses it: full health, no poison, the red flash gone, and the cooldown begins. False if it was not ready.
-first_aid_use :: proc(fa: ^First_Aid, h: ^Health) -> bool {
-	if !first_aid_ready(fa, h) {
+// Uses it: one medikit gone, full health, no poison, the red flash gone, and the cooldown begins. False if it was not
+// ready.
+first_aid_use :: proc(fa: ^First_Aid, h: ^Health, e: ^economy.Economy) -> bool {
+	if !first_aid_ready(fa, h, e.medikits) || !economy.use_medikit(e) {
 		return false
 	}
 	h.hp = HEALTH_MAX

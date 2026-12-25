@@ -45,6 +45,7 @@ Economy :: struct {
 	balance:  i32, // what the player has, and below zero what they owe
 	contract: Contract, // the one on the board, always one
 	serial:   u32, // how many contracts have been offered, which picks the next
+	medikits: i32, // what the first aid cabinet holds
 }
 
 // What kind of handover a vessel would be.
@@ -103,6 +104,7 @@ economy_init :: proc(e: ^Economy) {
 		balance  = START_BALANCE,
 		contract = contract_for(0),
 		serial   = 1,
+		medikits = START_MEDIKITS,
 	}
 }
 

@@ -200,7 +200,7 @@ the_pour_button_is_ready_for_the_station_only_when_it_should_be :: proc(t: ^test
 	l, p, props := make_scene()
 	defer free_scene(l, p, props)
 	f := fresh_filler()
-	f.aimed, f.aimed_t = true, 0.6
+	f.aimed, f.aimed_t, f.near = true, 0.6, true
 	testing.expect(t, !filler_pour_ready(&f, props), "nothing held")
 
 	props_add(props, l, .Beaker, 0, 0.9, id(.Water), 200)
@@ -208,10 +208,10 @@ the_pour_button_is_ready_for_the_station_only_when_it_should_be :: proc(t: ^test
 	props.held = 0
 	testing.expect(t, filler_pour_ready(&f, props), "a vessel held, the station aimed at")
 
-	f.aimed_t = POUR_REACH + 0.2
-	testing.expect(t, !filler_pour_ready(&f, props), "too far")
+	f.near = false
+	testing.expect(t, !filler_pour_ready(&f, props), "standing too far back for it to arrive")
 
-	f.aimed_t = 0.6
+	f.near = true
 	props.aimed, props.aimed_t = 1, 0.5
 	testing.expect_value(t, pour_target(props), 1)
 	testing.expect(t, !filler_pour_ready(&f, props), "a vessel is the target")
